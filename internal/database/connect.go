@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"github.com/mhpenta/starterA/internal/config"
-	"github.com/mhpenta/starterA/internal/database/repo"
 	"time"
 
+	"github.com/mhpenta/starterA/internal/config"
+	"github.com/mhpenta/starterA/internal/database/repo"
+
 	_ "github.com/tursodatabase/libsql-client-go/libsql"
+	_ "modernc.org/sqlite"
 )
 
 // GetConnection establishes a connection to the Turso database
@@ -16,7 +18,7 @@ import (
 func GetConnection(dbCfg config.Database) (*sql.DB, error) {
 	db, err := sql.Open("libsql", dbCfg.TursoConnectionString)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("opening database: %w", err)
 	}
 
 	db.SetMaxOpenConns(25)
@@ -27,11 +29,8 @@ func GetConnection(dbCfg config.Database) (*sql.DB, error) {
 	defer cancel()
 
 	if err := db.PingContext(ctx); err != nil {
-		err := db.Close()
-		if err != nil {
-			return nil, fmt.Errorf("error closing database connection: %w", err)
-		}
-		return nil, err
+		_ = db.Close()
+		return nil, fmt.Errorf("pinging database: %w", err)
 	}
 
 	return db, nil

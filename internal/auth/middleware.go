@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"strings"
 )
@@ -32,6 +33,22 @@ func extractToken(r *http.Request) (token string, source TokenSource) {
 	return "", TokenSourceNone
 }
 
+// verifyToken validates a token string according to where it was found.
+// When checkRevoked is true, session cookies are also checked for revocation.
+func verifyToken(ctx context.Context, provider Servicer, tokenStr string, source TokenSource, checkRevoked bool) (*Token, error) {
+	switch source {
+	case TokenSourceHeader:
+		return provider.VerifyIDToken(ctx, tokenStr)
+	case TokenSourceCookie:
+		if checkRevoked {
+			return provider.VerifySessionCookieAndCheckRevoked(ctx, tokenStr)
+		}
+		return provider.VerifySessionCookie(ctx, tokenStr)
+	default:
+		return nil, ErrMissingToken
+	}
+}
+
 // RequireAuth returns middleware that requires a valid auth token.
 // Requests without a valid token receive a 401 Unauthorized response.
 func RequireAuth(provider Servicer) func(http.Handler) http.Handler {
@@ -43,20 +60,9 @@ func RequireAuth(provider Servicer) func(http.Handler) http.Handler {
 				return
 			}
 
-			var token *Token
-			var err error
-
-			// Verify based on source
-			switch source {
-			case TokenSourceHeader:
-				token, err = provider.VerifyIDToken(r.Context(), tokenStr)
-			case TokenSourceCookie:
-				token, err = provider.VerifySessionCookie(r.Context(), tokenStr)
-			}
-
+			// Don't leak verification error details to the client
+			token, err := verifyToken(r.Context(), provider, tokenStr, source, false)
 			if err != nil {
-				// Could log the error here for debugging
-				// But don't leak error details to client
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -82,16 +88,7 @@ func OptionalAuth(provider Servicer) func(http.Handler) http.Handler {
 				return
 			}
 
-			var token *Token
-			var err error
-
-			switch source {
-			case TokenSourceHeader:
-				token, err = provider.VerifyIDToken(r.Context(), tokenStr)
-			case TokenSourceCookie:
-				token, err = provider.VerifySessionCookie(r.Context(), tokenStr)
-			}
-
+			token, err := verifyToken(r.Context(), provider, tokenStr, source, false)
 			if err != nil {
 				// Invalid token, but optional auth - continue without it
 				next.ServeHTTP(w, r)
@@ -116,17 +113,7 @@ func RequireAuthWithRevocationCheck(provider Servicer) func(http.Handler) http.H
 				return
 			}
 
-			var token *Token
-			var err error
-
-			switch source {
-			case TokenSourceHeader:
-				token, err = provider.VerifyIDToken(r.Context(), tokenStr)
-			case TokenSourceCookie:
-				// Use the revocation-checking method for cookies
-				token, err = provider.VerifySessionCookieAndCheckRevoked(r.Context(), tokenStr)
-			}
-
+			token, err := verifyToken(r.Context(), provider, tokenStr, source, true)
 			if err != nil {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return

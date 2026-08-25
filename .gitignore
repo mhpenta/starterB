@@ -1,7 +1,21 @@
 cmd/cli
 .idea/
-../.idea/
 cmd.md
 main
 .claude
 .DS_Store
+
+# Build output and local databases.
+/bin/
+*.db
+*.db-shm
+*.db-wal
+
+# Local environment and configuration may contain credentials.
+.env
+.env.*
+!.env.example
+/config.toml
+
+# autocert stores certificates and private keys in this directory.
+certs/

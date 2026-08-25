@@ -2,6 +2,7 @@ package httphandlers
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/mhpenta/starterA/internal/ui"
 )
@@ -9,13 +10,11 @@ import (
 // HomeHandler returns an HTTP handler for the home page
 func (h *HTTPHandlers) HomeHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		colors := ui.DefaultColorScheme()
-
 		homeData := ui.HomeData{
 			Title:                 "Dark Mode App",
 			Description:           "A sleek, minimal dark-themed web application",
 			BackgroundInformation: "This lightweight application showcases a sophisticated dark design with high contrast and subtle elements.",
-			Colors:                colors,
+			Year:                  time.Now().Year(),
 		}
 
 		pageData := ui.PageData{
@@ -26,6 +25,8 @@ func (h *HTTPHandlers) HomeHandler() http.HandlerFunc {
 		page := ui.Page(pageData, ui.MainContent(homeData))
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = page.Render(w)
+		if err := page.Render(w); err != nil {
+			h.Logger.Error("Failed to render home page", "error", err)
+		}
 	}
 }

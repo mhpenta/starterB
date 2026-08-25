@@ -9,7 +9,6 @@ import (
 	"net/mail"
 	"strings"
 
-	"github.com/mhpenta/starterA/internal/app"
 	"github.com/mhpenta/starterA/internal/database/repo"
 )
 
@@ -18,31 +17,37 @@ const (
 	maxUsernameLength = 64
 )
 
+// UserStore is the persistence behavior used by the user service. Defining the
+// interface here, where it is consumed, keeps business logic independent from
+// the application container and allows other transports to reuse the service.
+type UserStore interface {
+	CreateUser(ctx context.Context, arg repo.CreateUserParams) (repo.User, error)
+	DeleteUser(ctx context.Context, id int64) (int64, error)
+	GetUser(ctx context.Context, id int64) (repo.User, error)
+	ListUsers(ctx context.Context, arg repo.ListUsersParams) ([]repo.User, error)
+	UpdateUser(ctx context.Context, arg repo.UpdateUserParams) (repo.User, error)
+}
+
 type Service struct {
-	Ctx    context.Context
-	App    *app.Application
-	Logger *slog.Logger
+	users  UserStore
+	logger *slog.Logger
 }
 
 var (
 	ErrInvalidUserInput = errors.New("invalid user input")
+	ErrUserConflict     = errors.New("username or email already exists")
 	ErrUserNotFound     = errors.New("user not found")
 )
 
-func New(ctx context.Context, app *app.Application, logger *slog.Logger) *Service {
-
+// New creates a Service with only the dependencies its business logic uses.
+func New(users UserStore, logger *slog.Logger) *Service {
 	if logger == nil {
-		if app.Logger == nil {
-			logger = slog.Default()
-		} else {
-			logger = app.Logger
-		}
+		logger = slog.Default()
 	}
 
 	return &Service{
-		Ctx:    ctx,
-		App:    app,
-		Logger: logger,
+		users:  users,
+		logger: logger,
 	}
 }
 
@@ -56,29 +61,31 @@ func (s *Service) CreateUser(ctx context.Context, input *CreateUserInput) (*repo
 		return nil, err
 	}
 
-	s.Logger.Info("Creating user", "username", input.Username, "email", input.Email)
-
-	user, err := s.App.DB.CreateUser(ctx, repo.CreateUserParams{
+	user, err := s.users.CreateUser(ctx, repo.CreateUserParams{
 		Username: input.Username,
 		Email:    input.Email,
 	})
 	if err != nil {
-		s.Logger.Error("Failed to create user", "error", err)
+		if isUniqueConstraintViolation(err) {
+			return nil, ErrUserConflict
+		}
+		s.logger.Error("Failed to create user", "error", err)
 		return nil, fmt.Errorf("failed to create user: %w", err)
 	}
+	s.logger.Info("Created user", "user_id", user.ID)
 
 	return &user, nil
 }
 
 func (s *Service) GetUsers(ctx context.Context, limit, offset int64) ([]repo.User, error) {
-	s.Logger.Info("Fetching users", "limit", limit, "offset", offset)
+	s.logger.Debug("Fetching users", "limit", limit, "offset", offset)
 
-	users, err := s.App.DB.ListUsers(ctx, repo.ListUsersParams{
+	users, err := s.users.ListUsers(ctx, repo.ListUsersParams{
 		Limit:  limit,
 		Offset: offset,
 	})
 	if err != nil {
-		s.Logger.Error("Failed to fetch users", "error", err)
+		s.logger.Error("Failed to fetch users", "error", err)
 		return nil, fmt.Errorf("failed to fetch users: %w", err)
 	}
 
@@ -86,14 +93,14 @@ func (s *Service) GetUsers(ctx context.Context, limit, offset int64) ([]repo.Use
 }
 
 func (s *Service) GetUser(ctx context.Context, id int64) (*repo.User, error) {
-	s.Logger.Info("Fetching user", "id", id)
+	s.logger.Debug("Fetching user", "id", id)
 
-	user, err := s.App.DB.GetUser(ctx, id)
+	user, err := s.users.GetUser(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound
 		}
-		s.Logger.Error("Failed to fetch user", "error", err)
+		s.logger.Error("Failed to fetch user", "error", err)
 		return nil, fmt.Errorf("failed to fetch user: %w", err)
 	}
 
@@ -110,9 +117,9 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, input *UpdateUserInp
 		return nil, err
 	}
 
-	s.Logger.Info("Updating user", "id", id)
+	s.logger.Info("Updating user", "id", id)
 
-	user, err := s.App.DB.UpdateUser(ctx, repo.UpdateUserParams{
+	user, err := s.users.UpdateUser(ctx, repo.UpdateUserParams{
 		ID:       id,
 		Username: input.Username,
 		Email:    input.Email,
@@ -121,7 +128,10 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, input *UpdateUserInp
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound
 		}
-		s.Logger.Error("Failed to update user", "error", err)
+		if isUniqueConstraintViolation(err) {
+			return nil, ErrUserConflict
+		}
+		s.logger.Error("Failed to update user", "error", err)
 		return nil, fmt.Errorf("failed to update user: %w", err)
 	}
 
@@ -129,15 +139,15 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, input *UpdateUserInp
 }
 
 func (s *Service) DeleteUser(ctx context.Context, id int64) error {
-	s.Logger.Info("Deleting user", "id", id)
+	s.logger.Info("Deleting user", "id", id)
 
-	err := s.App.DB.DeleteUser(ctx, id)
+	rowsAffected, err := s.users.DeleteUser(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrUserNotFound
-		}
-		s.Logger.Error("Failed to delete user", "error", err)
+		s.logger.Error("Failed to delete user", "error", err)
 		return fmt.Errorf("failed to delete user: %w", err)
+	}
+	if rowsAffected == 0 {
+		return ErrUserNotFound
 	}
 
 	return nil
@@ -192,4 +202,15 @@ func validateUserFields(username, email string) (string, string, error) {
 	}
 
 	return username, email, nil
+}
+
+// The remote libSQL client currently exposes SQLite constraint failures as
+// plain errors, while local SQLite includes the same stable message plus an
+// extended result code. Match the common SQLite text at this boundary and
+// expose a driver-independent service error to transports.
+func isUniqueConstraintViolation(err error) bool {
+	return err != nil && strings.Contains(
+		strings.ToLower(err.Error()),
+		"unique constraint failed",
+	)
 }

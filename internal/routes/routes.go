@@ -2,32 +2,29 @@ package routes
 
 import (
 	"github.com/go-chi/chi/v5"
+	"github.com/mhpenta/starterA/internal/auth"
 	httphandlers "github.com/mhpenta/starterA/internal/handlers/http"
 )
 
-// RegisterRoutes sets up all the routes for the application
-func RegisterRoutes(r *chi.Mux, handlers *httphandlers.HTTPHandlers) {
-	// No static files needed with Tailwind CSS via CDN
-
+// RegisterRoutes sets up all the user-facing routes for the application.
+func RegisterRoutes(r chi.Router, handlers *httphandlers.HTTPHandlers, authProvider auth.Servicer) {
 	// Register home route
 	r.Get("/", handlers.HomeHandler())
 
 	// Register API routes
-	registerAPIRoutes(r, handlers)
+	registerAPIRoutes(r, handlers, authProvider)
 }
 
 // registerAPIRoutes sets up all API routes
-func registerAPIRoutes(r *chi.Mux, handlers *httphandlers.HTTPHandlers) {
+func registerAPIRoutes(r chi.Router, handlers *httphandlers.HTTPHandlers, authProvider auth.Servicer) {
 	r.Route("/api", func(r chi.Router) {
-		// Users endpoints
-		r.Route("/users", func(r chi.Router) {
-			r.Get("/", handlers.GetUsersHandler())
-			r.Post("/", handlers.CreateUserHandler())
-			r.Get("/{id}", handlers.GetUserHandler())
-			r.Put("/{id}", handlers.UpdateUserHandler())
-			r.Delete("/{id}", handlers.DeleteUserHandler())
+		r.Group(func(r chi.Router) {
+			r.Use(auth.RequireAuth(authProvider))
+			r.Get("/users", handlers.GetUsersHandler())
+			r.Post("/users", handlers.CreateUserHandler())
+			r.Get("/users/{id}", handlers.GetUserHandler())
+			r.Put("/users/{id}", handlers.UpdateUserHandler())
+			r.Delete("/users/{id}", handlers.DeleteUserHandler())
 		})
-
-		// Add more API routes as needed
 	})
 }

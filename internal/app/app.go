@@ -5,20 +5,20 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+
 	"github.com/mhpenta/starterA/internal/config"
 	"github.com/mhpenta/starterA/internal/database"
 	"github.com/mhpenta/starterA/internal/database/repo"
-	"log/slog"
 )
 
 // Application is a dependency container for the application.
-// It holds shared resources that can be used across different
-// interfaces (HTTP, CLI, TUI, MCP, etc.)
+// It holds the shared resources used by the application.
 type Application struct {
 	AppCtx context.Context
 	Logger *slog.Logger
 	Config *config.Config
-	DB     *repo.Queries
+	DB     repo.Querier
 	DBConn *sql.DB
 }
 
@@ -28,6 +28,10 @@ func New(appCtx context.Context, logger *slog.Logger, cfg *config.Config) (*Appl
 	dbConn, err := database.GetConnection(cfg.Database)
 	if err != nil {
 		return nil, fmt.Errorf("error getting db connection: %w", err)
+	}
+	if err := database.ApplyMigrations(appCtx, dbConn); err != nil {
+		_ = dbConn.Close()
+		return nil, fmt.Errorf("apply database migrations: %w", err)
 	}
 
 	db := repo.New(dbConn)

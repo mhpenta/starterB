@@ -25,6 +25,6 @@ SET
 WHERE id = ?
 RETURNING *;
 
--- name: DeleteUser :exec
+-- name: DeleteUser :execrows
 DELETE FROM users
 WHERE id = ?;

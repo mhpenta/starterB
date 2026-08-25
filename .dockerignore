@@ -1,0 +1,12 @@
+.git
+.github
+.idea
+.claude
+bin
+certs
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+config.toml

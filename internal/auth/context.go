@@ -9,12 +9,6 @@ func TokenFromContext(ctx context.Context) (*Token, bool) {
 	return token, ok
 }
 
-// ExtractAuthTokenFromContext extracts the auth token from context.
-// It mirrors the longer helper name used in larger apps.
-func ExtractAuthTokenFromContext(ctx context.Context) (*Token, bool) {
-	return TokenFromContext(ctx)
-}
-
 // MustTokenFromContext extracts the auth token from context.
 // Panics if no token is present - use only in routes protected by RequireAuth.
 func MustTokenFromContext(ctx context.Context) *Token {
@@ -28,12 +22,6 @@ func MustTokenFromContext(ctx context.Context) *Token {
 // ContextWithToken returns a new context with the token added.
 func ContextWithToken(ctx context.Context, token *Token) context.Context {
 	return context.WithValue(ctx, authTokenKey, token)
-}
-
-// ContextWithAuthToken returns a new context with the token added.
-// It mirrors the longer helper name used in larger apps.
-func ContextWithAuthToken(ctx context.Context, token *Token) context.Context {
-	return ContextWithToken(ctx, token)
 }
 
 // UIDFromContext is a convenience function to get just the user ID.

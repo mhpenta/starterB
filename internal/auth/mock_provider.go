@@ -115,12 +115,6 @@ func (p *MockProvider) VerifySessionCookie(ctx context.Context, sessionCookie st
 	return p.VerifyIDToken(ctx, sessionCookie)
 }
 
-// VerifySessionCookieRevoked checks if a session cookie has been revoked.
-// In the mock, we just verify the token exists.
-func (p *MockProvider) VerifySessionCookieRevoked(ctx context.Context, sessionCookie string) (*Token, error) {
-	return p.VerifyIDToken(ctx, sessionCookie)
-}
-
 // VerifySessionCookieAndCheckRevoked combines verification and revocation check.
 func (p *MockProvider) VerifySessionCookieAndCheckRevoked(ctx context.Context, sessionCookie string) (*Token, error) {
 	return p.VerifyIDToken(ctx, sessionCookie)

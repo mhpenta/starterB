@@ -11,17 +11,23 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+const (
+	defaultListLimit = 100
+	maxListLimit     = 1000
+	maxBodyBytes     = 1 << 20 // 1 MB cap on JSON request bodies
+)
+
 // GetUsersHandler returns an HTTP handler for listing users
 func (h *HTTPHandlers) GetUsersHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Default pagination
-		limit := int64(100)
+		limit := int64(defaultListLimit)
 		offset := int64(0)
 
 		// Parse query parameters
 		if l := r.URL.Query().Get("limit"); l != "" {
 			if parsedLimit, err := strconv.ParseInt(l, 10, 64); err == nil && parsedLimit > 0 {
-				limit = parsedLimit
+				limit = min(parsedLimit, maxListLimit)
 			}
 		}
 		if o := r.URL.Query().Get("offset"); o != "" {
@@ -43,6 +49,8 @@ func (h *HTTPHandlers) GetUsersHandler() http.HandlerFunc {
 // CreateUserHandler returns an HTTP handler for creating a user
 func (h *HTTPHandlers) CreateUserHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
 		var input service.CreateUserInput
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			h.badRequest(w, err)
@@ -53,6 +61,10 @@ func (h *HTTPHandlers) CreateUserHandler() http.HandlerFunc {
 		if err != nil {
 			if errors.Is(err, service.ErrInvalidUserInput) {
 				h.badRequest(w, err)
+				return
+			}
+			if errors.Is(err, service.ErrUserConflict) {
+				h.conflict(w)
 				return
 			}
 			h.serverError(w, err)
@@ -97,6 +109,8 @@ func (h *HTTPHandlers) UpdateUserHandler() http.HandlerFunc {
 			return
 		}
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
 		var input service.UpdateUserInput
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			h.badRequest(w, err)
@@ -111,6 +125,10 @@ func (h *HTTPHandlers) UpdateUserHandler() http.HandlerFunc {
 			}
 			if errors.Is(err, service.ErrUserNotFound) {
 				h.notFound(w)
+				return
+			}
+			if errors.Is(err, service.ErrUserConflict) {
+				h.conflict(w)
 				return
 			}
 			h.serverError(w, err)
