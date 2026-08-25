@@ -1,0 +1,22 @@
+# Copy one of these entries into ~/.codex/config.toml for a user-wide server,
+# or into .codex/config.toml at a trusted project root for project-local use.
+# Enable only the transport you intend to use.
+
+# Stdio: Codex starts and owns the Starter B child process.
+[mcp_servers.starter_b]
+command = "/absolute/path/to/starterB/bin/starter-b"
+args = ["-c", "/absolute/path/to/starterB/cmd/config.toml", "--mcp", "--mcp-transport", "stdio"]
+startup_timeout_sec = 10
+tool_timeout_sec = 60
+enabled = true
+default_tools_approval_mode = "writes"
+
+# Streamable HTTP: start `make run-mcp-http` separately, then export
+# STARTER_B_MCP_TOKEN=test-token-1 for the development provider.
+[mcp_servers.starter_b_http]
+url = "http://127.0.0.1:8081/mcp"
+bearer_token_env_var = "STARTER_B_MCP_TOKEN"
+startup_timeout_sec = 10
+tool_timeout_sec = 60
+enabled = false
+default_tools_approval_mode = "writes"

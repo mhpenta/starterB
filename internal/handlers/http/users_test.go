@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/mhpenta/starterA/internal/database/repo"
-	"github.com/mhpenta/starterA/internal/service"
+	"github.com/mhpenta/starterB/internal/database/repo"
+	"github.com/mhpenta/starterB/internal/service"
 )
 
 type handlerUserStore struct {

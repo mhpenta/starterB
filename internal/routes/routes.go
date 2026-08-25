@@ -2,8 +2,8 @@ package routes
 
 import (
 	"github.com/go-chi/chi/v5"
-	"github.com/mhpenta/starterA/internal/auth"
-	httphandlers "github.com/mhpenta/starterA/internal/handlers/http"
+	"github.com/mhpenta/starterB/internal/auth"
+	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
 )
 
 // RegisterRoutes sets up all the user-facing routes for the application.

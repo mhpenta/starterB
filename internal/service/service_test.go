@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhpenta/starterA/internal/database/repo"
+	"github.com/mhpenta/starterB/internal/database/repo"
 )
 
 type stubUserStore struct {

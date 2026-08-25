@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mhpenta/starterA/internal/config"
-	"github.com/mhpenta/starterA/internal/database/repo"
+	"github.com/mhpenta/starterB/internal/config"
+	"github.com/mhpenta/starterB/internal/database/repo"
 
 	_ "github.com/tursodatabase/libsql-client-go/libsql"
 	_ "modernc.org/sqlite"

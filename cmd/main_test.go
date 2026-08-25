@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhpenta/starterA/internal/app"
-	"github.com/mhpenta/starterA/internal/auth"
-	"github.com/mhpenta/starterA/internal/config"
-	httphandlers "github.com/mhpenta/starterA/internal/handlers/http"
+	"github.com/mhpenta/starterB/internal/app"
+	"github.com/mhpenta/starterB/internal/auth"
+	"github.com/mhpenta/starterB/internal/config"
+	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
 )
 
 func TestRunServerReturnsListenError(t *testing.T) {

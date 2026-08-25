@@ -1,7 +1,9 @@
-BINARY := bin/starter-a
+BINARY := bin/starter-b
 CONFIG ?= cmd/config.toml
+MCP_HOST ?= 127.0.0.1
+MCP_PORT ?= 8081
 
-.PHONY: all build clean docker-build fmt generate run test vet
+.PHONY: all build clean docker-build docker-build-mcp fmt generate run run-mcp run-mcp-http test vet
 
 all: test build
 
@@ -13,7 +15,10 @@ clean:
 	rm -f $(BINARY)
 
 docker-build:
-	docker build -t starter-a .
+	docker build -t starter-b .
+
+docker-build-mcp:
+	docker build -f Dockerfile.mcp -t starter-b-mcp .
 
 fmt:
 	gofmt -w $$(git ls-files '*.go')
@@ -23,6 +28,12 @@ generate:
 
 run:
 	go run ./cmd -c $(CONFIG)
+
+run-mcp:
+	go run ./cmd -c $(CONFIG) --mcp --mcp-transport stdio
+
+run-mcp-http:
+	go run ./cmd -c $(CONFIG) --mcp --mcp-transport http --mcp-host $(MCP_HOST) --mcp-port $(MCP_PORT)
 
 test:
 	go test ./...

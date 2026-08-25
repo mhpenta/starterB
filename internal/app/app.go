@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/mhpenta/starterA/internal/config"
-	"github.com/mhpenta/starterA/internal/database"
-	"github.com/mhpenta/starterA/internal/database/repo"
+	"github.com/mhpenta/starterB/internal/config"
+	"github.com/mhpenta/starterB/internal/database"
+	"github.com/mhpenta/starterB/internal/database/repo"
 )
 
 // Application is a dependency container for the application.

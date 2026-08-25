@@ -31,7 +31,7 @@ func TestHomePageUsesLocalStylesAndValidDocumentationLink(t *testing.T) {
 	if !strings.Contains(html, documentationURL) {
 		t.Fatal("page should link to project documentation")
 	}
-	if !strings.Contains(html, "© 2026 Go Web App") {
+	if !strings.Contains(html, "© 2026 Starter B") {
 		t.Fatal("page should render the provided footer year")
 	}
 }

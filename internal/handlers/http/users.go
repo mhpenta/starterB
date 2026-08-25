@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/mhpenta/starterA/internal/service"
+	"github.com/mhpenta/starterB/internal/service"
 
 	"github.com/go-chi/chi/v5"
 )

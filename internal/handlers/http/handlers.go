@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/mhpenta/starterA/internal/service"
+	"github.com/mhpenta/starterB/internal/service"
 )
 
 type ReadinessChecker interface {

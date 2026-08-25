@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/mhpenta/starterA/internal/auth"
-	"github.com/mhpenta/starterA/internal/database/repo"
-	httphandlers "github.com/mhpenta/starterA/internal/handlers/http"
-	"github.com/mhpenta/starterA/internal/service"
+	"github.com/mhpenta/starterB/internal/auth"
+	"github.com/mhpenta/starterB/internal/database/repo"
+	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
+	"github.com/mhpenta/starterB/internal/service"
 )
 
 type routeUserStore struct {

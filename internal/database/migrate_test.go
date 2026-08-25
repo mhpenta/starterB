@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhpenta/starterA/internal/config"
+	"github.com/mhpenta/starterB/internal/config"
 )
 
 func TestApplyMigrationsCreatesLocalSchemaAndIsIdempotent(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "starter-a.db")
+	databasePath := filepath.Join(t.TempDir(), "starter-b.db")
 	db, err := GetConnection(config.Database{
 		TursoConnectionString: "file:" + databasePath,
 	})

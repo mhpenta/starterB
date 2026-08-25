@@ -8,7 +8,7 @@ import (
 	h "maragu.dev/gomponents/html"
 )
 
-const documentationURL = "https://github.com/mhpenta/starterA"
+const documentationURL = "https://github.com/mhpenta/starterB"
 
 const stylesheet = `
 :root {
@@ -94,7 +94,7 @@ func SimpleHeader() g.Node {
 		h.Class("site-header"),
 		h.Div(
 			h.Class("container header-content"),
-			h.A(h.Href("/"), h.Class("brand"), g.Text("Go App")),
+			h.A(h.Href("/"), h.Class("brand"), g.Text("Starter B")),
 			h.Nav(
 				h.A(h.Href(documentationURL), g.Text("Docs")),
 			),
@@ -108,7 +108,7 @@ func SimpleFooter(year int) g.Node {
 		h.Class("site-footer"),
 		h.Div(
 			h.Class("container"),
-			h.Small(g.Text(fmt.Sprintf("© %d Go Web App", year))),
+			h.Small(g.Text(fmt.Sprintf("© %d Starter B", year))),
 		),
 	)
 }

@@ -15,4 +15,4 @@ ServerDomain = ""
 Environment = "dev"
 
 [Database]
-TursoConnectionString = "file:starter-a.db"
+TursoConnectionString = "file:starter-b.db"

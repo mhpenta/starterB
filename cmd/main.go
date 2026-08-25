@@ -12,13 +12,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mhpenta/starterA/internal/app"
-	"github.com/mhpenta/starterA/internal/auth"
-	"github.com/mhpenta/starterA/internal/config"
-	httphandlers "github.com/mhpenta/starterA/internal/handlers/http"
-	"github.com/mhpenta/starterA/internal/observability"
-	"github.com/mhpenta/starterA/internal/routes"
-	"github.com/mhpenta/starterA/internal/service"
+	"github.com/mhpenta/starterB/internal/app"
+	"github.com/mhpenta/starterB/internal/auth"
+	"github.com/mhpenta/starterB/internal/config"
+	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
+	"github.com/mhpenta/starterB/internal/mcpserver"
+	"github.com/mhpenta/starterB/internal/observability"
+	"github.com/mhpenta/starterB/internal/routes"
+	"github.com/mhpenta/starterB/internal/service"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -37,8 +38,12 @@ const (
 
 // Options defines command-line options for the application
 type Options struct {
-	ConfigPath string `short:"c" long:"config" description:"Path to configuration file" default:"config.toml"`
-	Verbose    bool   `short:"v" long:"verbose" description:"Show verbose debug information"`
+	ConfigPath   string `short:"c" long:"config" description:"Path to configuration file" default:"config.toml"`
+	Verbose      bool   `short:"v" long:"verbose" description:"Show verbose debug information"`
+	MCP          bool   `long:"mcp" description:"Run the MCP server instead of the web application"`
+	MCPTransport string `long:"mcp-transport" description:"MCP transport: stdio or http" default:"stdio"`
+	MCPHost      string `long:"mcp-host" description:"MCP HTTP listen host" default:"127.0.0.1"`
+	MCPPort      string `long:"mcp-port" description:"MCP HTTP listen port" default:"8081"`
 }
 
 func main() {
@@ -67,7 +72,7 @@ func main() {
 		syscall.SIGTERM)
 	defer cancel()
 
-	if err := run(ctx, logger, cfg); err != nil {
+	if err := run(ctx, logger, cfg, opts); err != nil {
 		logger.Error("Error running application", "error", err)
 		os.Exit(1)
 	}
@@ -82,10 +87,10 @@ func newLogger(verbose bool) *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 }
 
-func run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+func run(ctx context.Context, logger *slog.Logger, cfg *config.Config, opts Options) error {
 	shutdownTracing, tracingEnabled, err := observability.InitTracing(
 		ctx,
-		"starter-a",
+		"starter-b",
 		cfg.App.Environment,
 	)
 	if err != nil {
@@ -114,10 +119,20 @@ func run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
 	}(a)
 
 	svc := service.New(a.DB, a.Logger)
+	authProvider := auth.NewMockProvider()
+	if opts.MCP {
+		mcpServer, err := mcpserver.NewServer(svc, a.Logger)
+		if err != nil {
+			return fmt.Errorf("initialize MCP server: %w", err)
+		}
+		return mcpserver.Run(ctx, a.Logger, mcpServer, authProvider, mcpserver.TransportConfig{
+			Transport: opts.MCPTransport,
+			Host:      opts.MCPHost,
+			Port:      opts.MCPPort,
+		})
+	}
 
 	httpHandlers := httphandlers.New(svc, a.Logger, a.DBConn)
-	authProvider := auth.NewMockProvider()
-
 	return runServer(ctx, cfg.Server, a, httpHandlers, authProvider)
 }
 
