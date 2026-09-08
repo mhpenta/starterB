@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"strings"
 )
 
-//go:embed schema/*.sql
+//go:embed schema
 var migrations embed.FS
 
 // ApplyMigrations applies each embedded schema file once, in filename order.
@@ -28,7 +29,7 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
 			continue
 		}
 

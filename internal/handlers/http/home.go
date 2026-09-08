@@ -13,7 +13,7 @@ func (h *HTTPHandlers) HomeHandler() http.HandlerFunc {
 		homeData := ui.HomeData{
 			Title:                 "Starter B",
 			Description:           "A production-minded Go starter with HTTP and MCP transports",
-			BackgroundInformation: "Starter B combines the Starter A web stack with a ready-to-use Model Context Protocol server backed by the same service layer.",
+			BackgroundInformation: "Starter B combines the Starter A web stack with Model Context Protocol transports, ready for your application.",
 			Year:                  time.Now().Year(),
 		}
 

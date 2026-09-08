@@ -25,15 +25,14 @@ func TestApplyMigrationsCreatesLocalSchemaAndIsIdempotent(t *testing.T) {
 		}
 	}
 
-	var tableName string
-	if err := db.QueryRowContext(
-		context.Background(),
-		"SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'",
-	).Scan(&tableName); err != nil {
-		t.Fatalf("query users table: %v", err)
+	var applicationTables int
+	if err := db.QueryRowContext(context.Background(),
+		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'",
+	).Scan(&applicationTables); err != nil {
+		t.Fatal(err)
 	}
-	if tableName != "users" {
-		t.Fatalf("table name = %q, want users", tableName)
+	if applicationTables != 0 {
+		t.Fatalf("fresh starter has %d application tables, want 0", applicationTables)
 	}
 
 	var migrationCount int
@@ -43,8 +42,8 @@ func TestApplyMigrationsCreatesLocalSchemaAndIsIdempotent(t *testing.T) {
 	).Scan(&migrationCount); err != nil {
 		t.Fatalf("count migrations: %v", err)
 	}
-	if migrationCount != 1 {
-		t.Fatalf("migration count = %d, want 1", migrationCount)
+	if migrationCount != 0 {
+		t.Fatalf("migration count = %d, want 0", migrationCount)
 	}
 }
 

@@ -12,7 +12,8 @@ import (
 )
 
 // HTTPMetrics records bounded-cardinality request metrics. Paths are omitted
-// from labels so IDs and arbitrary URLs cannot create unbounded time series.
+// from labels and nonstandard methods are grouped under OTHER so client input
+// cannot create unbounded time series.
 type HTTPMetrics struct {
 	requests *prometheus.CounterVec
 	duration *prometheus.HistogramVec
@@ -68,8 +69,19 @@ func (m *HTTPMetrics) Middleware(next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		labels := []string{r.Method, strconv.Itoa(status)}
+		labels := []string{metricMethod(r.Method), strconv.Itoa(status)}
 		m.requests.WithLabelValues(labels...).Inc()
 		m.duration.WithLabelValues(labels...).Observe(time.Since(started).Seconds())
 	})
+}
+
+func metricMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodConnect, http.MethodOptions,
+		http.MethodTrace:
+		return method
+	default:
+		return "OTHER"
+	}
 }

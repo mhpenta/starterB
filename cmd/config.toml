@@ -14,5 +14,12 @@ ServerDomain = ""
 [App]
 Environment = "dev"
 
+[Log]
+# auto: text for `go run` or a terminal, Cloud Logging JSON otherwise.
+Format = "auto"
+Level = "info"
+# Set to your Google Cloud project to link request logs to Cloud Trace.
+GCPProjectID = ""
+
 [Database]
 TursoConnectionString = "file:starter-b.db"

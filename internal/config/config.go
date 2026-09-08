@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 
 	"github.com/ilyakaznacheev/cleanenv"
 )
@@ -17,6 +19,7 @@ type Config struct {
 	Database Database `toml:"Database"`
 	Server   Server   `toml:"Server"`
 	App      App      `toml:"App"`
+	Log      Log      `toml:"Log"`
 }
 
 // App contains application-wide settings
@@ -37,6 +40,17 @@ type Server struct {
 	RateLimitRequestsPerSecond float64  `toml:"RateLimitRequestsPerSecond" env:"RATE_LIMIT_REQUESTS_PER_SECOND" env-default:"20"`
 	RateLimitBurst             int      `toml:"RateLimitBurst" env:"RATE_LIMIT_BURST" env-default:"40"`
 	ServerDomain               string   `toml:"ServerDomain" env:"SERVER_DOMAIN"`
+}
+
+// Log controls log output. Format "auto" writes human-readable text when the
+// process runs under `go run` or an interactive terminal and Cloud
+// Logging-compatible JSON otherwise; "text" and "json" force one encoding.
+type Log struct {
+	Format string `toml:"Format" env:"LOG_FORMAT" env-default:"auto"`
+	Level  string `toml:"Level" env:"LOG_LEVEL" env-default:"info"`
+	// GCPProjectID links request logs to Cloud Trace when set. Leave it empty
+	// outside Google Cloud.
+	GCPProjectID string `toml:"GCPProjectID" env:"GOOGLE_CLOUD_PROJECT"`
 }
 
 // Database contains database connection settings
@@ -89,6 +103,17 @@ func (c *Config) validate() error {
 	}
 	if c.Server.RateLimitBurst <= 0 {
 		return errors.New("Server.RateLimitBurst must be positive")
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Log.Format)) {
+	case "", "auto", "text", "json":
+	default:
+		return fmt.Errorf("Log.Format %q is not supported (use auto, text, or json)", c.Log.Format)
+	}
+	if level := strings.TrimSpace(c.Log.Level); level != "" {
+		var parsed slog.Level
+		if err := parsed.UnmarshalText([]byte(level)); err != nil {
+			return fmt.Errorf("Log.Level %q is not supported (use debug, info, warn, or error)", c.Log.Level)
+		}
 	}
 	return nil
 }

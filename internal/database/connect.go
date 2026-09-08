@@ -4,26 +4,50 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/mhpenta/starterB/internal/config"
-	"github.com/mhpenta/starterB/internal/database/repo"
 
 	_ "github.com/tursodatabase/libsql-client-go/libsql"
 	_ "modernc.org/sqlite"
 )
 
-// GetConnection establishes a connection to the Turso database
-// and returns a database handle with proper connection pool settings
+// GetConnection opens local SQLite or remote Turso. Local operations share one
+// connection so competing writes queue in database/sql instead of failing with
+// SQLITE_BUSY. A busy timeout also handles brief contention from other processes.
 func GetConnection(dbCfg config.Database) (*sql.DB, error) {
-	db, err := sql.Open("libsql", dbCfg.TursoConnectionString)
+	dsn := dbCfg.TursoConnectionString
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parsing database URL: %w", err)
+	}
+	local := u.Scheme == "file"
+	if local {
+		query := u.Query()
+		// Driver options apply to every new connection, including replacements.
+		// Explicit timeout options (and later _pragma settings) take precedence.
+		if !query.Has("_busy_timeout") && !query.Has("_timeout") {
+			query.Set("_busy_timeout", "5000")
+		}
+		u.RawQuery = query.Encode()
+		dsn = u.String()
+	}
+
+	db, err := sql.Open("libsql", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 
-	db.SetMaxOpenConns(25)
-	db.SetMaxIdleConns(25)
-	db.SetConnMaxLifetime(5 * time.Minute)
+	if local {
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+		// Keep the connection for the pool's lifetime, including in-memory DBs.
+	} else {
+		db.SetMaxOpenConns(25)
+		db.SetMaxIdleConns(25)
+		db.SetConnMaxLifetime(5 * time.Minute)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -34,15 +58,4 @@ func GetConnection(dbCfg config.Database) (*sql.DB, error) {
 	}
 
 	return db, nil
-}
-
-// GetDatabase initializes a database connection and returns
-// a Queries object that provides type-safe access to all database operations
-func GetDatabase(dbCfg config.Database) (*repo.Queries, error) {
-	dbConn, err := GetConnection(dbCfg)
-	if err != nil {
-		return nil, fmt.Errorf("error getting db connection: %w", err)
-	}
-
-	return repo.New(dbConn), nil
 }

@@ -16,10 +16,7 @@ import (
 )
 
 func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
-	server, err := NewServer(newFakeUserService(), discardLogger())
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
+	server := NewServer(discardLogger())
 	handler, err := NewHTTPHandler(server, auth.NewMockProvider(), discardLogger())
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)
@@ -69,16 +66,13 @@ func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools over HTTP: %v", err)
 	}
-	if len(tools.Tools) != 5 {
-		t.Fatalf("HTTP tool count = %d, want 5", len(tools.Tools))
+	if len(tools.Tools) != 0 {
+		t.Fatalf("HTTP tool count = %d, want 0", len(tools.Tools))
 	}
 }
 
 func TestHTTPHandlerRejectsCrossOriginAndOversizedRequests(t *testing.T) {
-	server, err := NewServer(newFakeUserService(), discardLogger())
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
+	server := NewServer(discardLogger())
 	handler, err := NewHTTPHandler(server, auth.NewMockProvider(), discardLogger())
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)

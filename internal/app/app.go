@@ -9,7 +9,6 @@ import (
 
 	"github.com/mhpenta/starterB/internal/config"
 	"github.com/mhpenta/starterB/internal/database"
-	"github.com/mhpenta/starterB/internal/database/repo"
 )
 
 // Application is a dependency container for the application.
@@ -18,7 +17,6 @@ type Application struct {
 	AppCtx context.Context
 	Logger *slog.Logger
 	Config *config.Config
-	DB     repo.Querier
 	DBConn *sql.DB
 }
 
@@ -34,13 +32,10 @@ func New(appCtx context.Context, logger *slog.Logger, cfg *config.Config) (*Appl
 		return nil, fmt.Errorf("apply database migrations: %w", err)
 	}
 
-	db := repo.New(dbConn)
-
 	return &Application{
 		AppCtx: appCtx,
 		Logger: logger,
 		Config: cfg,
-		DB:     db,
 		DBConn: dbConn,
 	}, nil
 }

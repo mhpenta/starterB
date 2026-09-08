@@ -21,10 +21,14 @@ docker-build-mcp:
 	docker build -f Dockerfile.mcp -t starter-b-mcp .
 
 fmt:
-	gofmt -w $$(git ls-files '*.go')
+	gofmt -w cmd internal
 
 generate:
-	sqlc generate
+	@if find internal/database/queries -name '*.sql' -type f | grep -q .; then \
+		sqlc generate; \
+	else \
+		echo "No application queries to generate yet."; \
+	fi
 
 run:
 	go run ./cmd -c $(CONFIG)

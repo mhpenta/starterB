@@ -1,0 +1,1 @@
+Add application migrations here as numbered `.sql` files. Startup applies them once in filename order. No application schema is included in the starter. Previously applied migrations should remain immutable.

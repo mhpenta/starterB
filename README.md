@@ -2,16 +2,16 @@
 
 Starter B is the MCP-enabled companion to [Starter A](https://github.com/mhpenta/starterA). It keeps the same Go web application and adds a production-minded Model Context Protocol server built with the official [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk).
 
-Both HTTP and MCP handlers call the same service layer, so validation, database behavior, and errors stay consistent across transports.
+It provides application infrastructure with no sample domain model, CRUD endpoints, or MCP tools.
 
 ## Included
 
 - Chi HTTP routing and middleware
 - Local libSQL/SQLite and remote Turso support
-- sqlc-generated, type-safe database queries
+- sqlc configuration ready for application queries
 - Gomponents HTML rendering
-- Authenticated HTTP and MCP user CRUD operations
-- Official Go MCP SDK v1.7.0 with typed input/output schemas
+- Authentication middleware and authenticated MCP HTTP transport
+- Official Go MCP SDK v1.7.0
 - MCP over stdio or stateless Streamable HTTP
 - Request limits, origin protection, graceful shutdown, health checks, metrics, and optional OTLP tracing
 - CI plus separate web and MCP container images
@@ -31,13 +31,6 @@ go run ./cmd -c cmd/config.toml
 ```
 
 The web application listens on [http://localhost:8080](http://localhost:8080). The equivalent Make target is `make run`.
-
-The development auth provider accepts `test-token-1`:
-
-```bash
-curl -H 'Authorization: Bearer test-token-1' \
-  'http://localhost:8080/api/users?limit=100&offset=0'
-```
 
 ## Quick start: MCP
 
@@ -67,15 +60,7 @@ Equivalent Make targets are `make run-mcp` and `make run-mcp-http`.
 
 ### MCP tools
 
-| Tool | Behavior | Annotation |
-| --- | --- | --- |
-| `list_users` | List users with limit/offset pagination | Read-only, idempotent |
-| `get_user` | Get one user by ID | Read-only, idempotent |
-| `create_user` | Create a user | Additive write |
-| `update_user` | Replace a user's username and email | Destructive write |
-| `delete_user` | Permanently delete a user | Destructive write |
-
-Every tool has an SDK-generated JSON input schema and structured output schema. Expected validation and service failures are returned as MCP tool errors, allowing a model to inspect and correct its call.
+The server starts with an empty tool list. Register your application's tools in `internal/mcpserver/` when needed.
 
 ### MCP client configuration
 
@@ -98,13 +83,13 @@ A generic stdio client entry has this shape:
 
 | Mode | Command flags | Listen address | Authentication |
 | --- | --- | --- | --- |
-| Web application | none | configured web port, default `:8080` | Bearer token or session cookie for user routes |
+| Web application | none | configured web port, default `:8080` | Public home and operational endpoints |
 | MCP stdio | `--mcp` | stdin/stdout | Local process boundary |
 | MCP HTTP | `--mcp --mcp-transport http` | `127.0.0.1:8081` by default | Bearer token or session cookie |
 
 MCP logs use stderr, keeping stdout clean for stdio protocol traffic. HTTP mode is stateless, enforces a 1 MiB request limit, propagates request cancellation, applies Go's cross-origin protection, retains the SDK's localhost/DNS-rebinding protection, and has no fixed write timeout so streaming remains valid.
 
-Do not expose the checked-in mock auth provider publicly. Replace `auth.NewMockProvider()` in `cmd/main.go` with a production implementation of `auth.Servicer` first.
+MCP HTTP uses the checked-in mock auth provider for local development. Before exposing it publicly, replace `auth.NewMockProvider()` in `cmd/main.go` with a production implementation of `auth.Servicer`. The auth middleware remains available for future protected web routes.
 
 ## Configuration
 
@@ -127,11 +112,34 @@ ServerDomain = ""
 [App]
 Environment = "dev"
 
+[Log]
+Format = "auto"
+Level = "info"
+GCPProjectID = ""
+
 [Database]
 TursoConnectionString = "file:starter-b.db"
 ```
 
+Every setting has an environment-variable override (for example `SERVER_PORT`, `LOG_FORMAT`, `LOG_LEVEL`, `GOOGLE_CLOUD_PROJECT`, `TURSO_CONNECTION_STRING`), and environment variables win over the file.
+
 Use a remote Turso database by setting `TURSO_CONNECTION_STRING` in the environment so credentials are not committed.
+
+Local SQLite uses one pooled connection, so concurrent requests queue rather than compete for the database write lock. Each connection also waits up to five seconds for locks held by another process, such as a separate MCP server. Override this wait in milliseconds with `file:starter-b.db?_busy_timeout=10000`. Existing SQLite URL options are preserved. Remote Turso retains a pool of up to 25 connections.
+
+Keep transactions short. While holding a transaction, execute its queries through that transaction rather than the database pool; the single local connection remains occupied until commit or rollback. Sustained lock contention can still return an error after the wait expires.
+
+## Logging
+
+Logs go to stderr through `log/slog`. `Log.Format` chooses the encoding:
+
+| Format | Behavior |
+| --- | --- |
+| `auto` (default) | Text when started with `go run` or when stderr is a terminal; JSON otherwise |
+| `text` | Human-readable `key=value` lines |
+| `json` | One JSON object per line using Cloud Logging field names (`severity`, `message`, `time`) |
+
+The `go run` check looks at whether the executable lives in a `go-build` cache directory, so a deployed binary in a container gets JSON without any flags. `--verbose` forces debug level regardless of `Log.Level`. When `Log.GCPProjectID` (or `GOOGLE_CLOUD_PROJECT`) is set, request logs include the `logging.googleapis.com/trace` fields so Cloud Run log lines link to Cloud Trace.
 
 ## Routes
 
@@ -141,25 +149,17 @@ Use a remote Turso database by setting `TURSO_CONNECTION_STRING` in the environm
 | `GET` | `/healthz` | No | Process liveness |
 | `GET` | `/readyz` | No | Database readiness |
 | `GET` | `/metrics` | No | Prometheus metrics |
-| `GET` | `/api/users` | Yes | List users |
-| `POST` | `/api/users` | Yes | Create a user |
-| `GET` | `/api/users/{id}` | Yes | Get a user |
-| `PUT` | `/api/users/{id}` | Yes | Update a user |
-| `DELETE` | `/api/users/{id}` | Yes | Delete a user |
 
 ## Architecture
 
-```text
-HTTP request ──> HTTP handler ─┐
-                              ├──> service ──> sqlc repository ──> libSQL/Turso
-MCP tool call ─> MCP handler ──┘
-```
+`cmd/main.go` loads configuration, initializes shared resources, and selects the web or MCP server. Add domain services and repository wiring as your application needs them.
 
 - `internal/app/` assembles shared dependencies and owns their lifecycle.
-- `internal/service/` contains transport-independent business logic.
+- `internal/server/` builds the HTTP middleware chain and runs the listening servers.
+- `internal/logging/` builds the logger and switches between text and JSON output.
 - `internal/handlers/http/` adapts HTTP requests and responses.
-- `internal/mcpserver/` defines typed tools plus stdio and HTTP transports.
-- `internal/database/` owns connections, migrations, and generated queries.
+- `internal/mcpserver/` initializes the MCP server and its stdio and HTTP transports.
+- `internal/database/` owns connections and migrations, with directories ready for application schema and sqlc queries.
 - `internal/auth/` contains the auth contract, middleware, and mock provider.
 
 ## Development
@@ -173,7 +173,7 @@ make docker-build     # starter-b web image
 make docker-build-mcp # starter-b-mcp image
 ```
 
-After changing `internal/database/schema/` or `internal/database/queries/`, run `make generate` and commit the regenerated repository files.
+Add numbered `.sql` migrations to `internal/database/schema/` and sqlc queries to `internal/database/queries/`. Then run `make generate` and commit the generated `internal/database/repo/` files. Until queries are added, `make generate` is a no-op. A fresh database contains only migration bookkeeping; existing database tables are left intact.
 
 ## Docker
 
