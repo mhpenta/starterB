@@ -17,6 +17,7 @@ RUN apk add --no-cache ca-certificates \
 WORKDIR /app
 COPY --from=build --chown=starter:starter /out/starter-b /app/starter-b
 COPY --chown=starter:starter cmd/config.toml /app/config.toml
+COPY --chmod=755 docker/entrypoint.sh /app/entrypoint.sh
 
 ENV TURSO_CONNECTION_STRING=file:/data/starter-b.db
 
@@ -25,7 +26,7 @@ VOLUME ["/data"]
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget -q -O - http://127.0.0.1:8080/healthz >/dev/null || exit 1
+    CMD xargs -0 /app/starter-b --healthcheck < /tmp/server-startup.args
 
-ENTRYPOINT ["/app/starter-b"]
+ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["-c", "/app/config.toml"]

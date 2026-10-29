@@ -24,7 +24,8 @@ func NewMockProvider() *MockProvider {
 	return p
 }
 
-// addDefaultTestUsers adds a set of predefined test users.
+// addDefaultTestUsers adds a set of predefined test users. Their tokens have
+// no expiry so a long-running development server keeps accepting them.
 func (p *MockProvider) addDefaultTestUsers() {
 	// Test user 1 - regular user
 	p.AddUser("test-token-1", &Token{
@@ -32,7 +33,6 @@ func (p *MockProvider) addDefaultTestUsers() {
 		Email:         "user1@example.com",
 		EmailVerified: true,
 		Claims:        map[string]interface{}{"role": "user"},
-		Expiry:        time.Now().Add(24 * time.Hour),
 		IssuedAt:      time.Now(),
 	}, &UserInfo{
 		UID:           "user-1",
@@ -48,7 +48,6 @@ func (p *MockProvider) addDefaultTestUsers() {
 		Email:         "admin@example.com",
 		EmailVerified: true,
 		Claims:        map[string]interface{}{"role": "admin"},
-		Expiry:        time.Now().Add(24 * time.Hour),
 		IssuedAt:      time.Now(),
 	}, &UserInfo{
 		UID:           "user-admin",
@@ -64,7 +63,6 @@ func (p *MockProvider) addDefaultTestUsers() {
 		Email:         "unverified@example.com",
 		EmailVerified: false,
 		Claims:        map[string]interface{}{"role": "user"},
-		Expiry:        time.Now().Add(24 * time.Hour),
 		IssuedAt:      time.Now(),
 	}, &UserInfo{
 		UID:           "user-unverified",
@@ -102,7 +100,8 @@ func (p *MockProvider) VerifyIDToken(ctx context.Context, idToken string) (*Toke
 		return nil, ErrInvalidToken
 	}
 
-	if time.Now().After(token.Expiry) {
+	// A zero Expiry means the token never expires.
+	if !token.Expiry.IsZero() && time.Now().After(token.Expiry) {
 		return nil, ErrExpiredToken
 	}
 

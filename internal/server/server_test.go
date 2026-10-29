@@ -54,7 +54,7 @@ func newTestHandler(t *testing.T) http.Handler {
 	logger := discardLogger()
 	handler, err := NewHandler(testServerConfig("0"), Dependencies{
 		Logger:   logger,
-		Handlers: httphandlers.New(logger, conn),
+		Handlers: httphandlers.New(config.App{}, logger, conn),
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
@@ -126,7 +126,7 @@ func TestRunReturnsListenError(t *testing.T) {
 	logger := discardLogger()
 	srv, err := New(testServerConfig(strconv.Itoa(port)), Dependencies{
 		Logger:   logger,
-		Handlers: httphandlers.New(logger, nil),
+		Handlers: httphandlers.New(config.App{}, logger, nil),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -152,7 +152,7 @@ func TestRunStopsOnContextCancel(t *testing.T) {
 	logger := discardLogger()
 	srv, err := New(testServerConfig(strconv.Itoa(port)), Dependencies{
 		Logger:   logger,
-		Handlers: httphandlers.New(logger, nil),
+		Handlers: httphandlers.New(config.App{}, logger, nil),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

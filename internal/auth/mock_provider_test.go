@@ -54,3 +54,16 @@ func TestMockProviderGetsUserInfo(t *testing.T) {
 		t.Fatalf("Email = %q, want admin@example.com", info.Email)
 	}
 }
+
+func TestMockProviderDefaultTokensDoNotExpire(t *testing.T) {
+	provider := NewMockProvider()
+	for _, name := range []string{"test-token-1", "test-token-admin", "test-token-unverified"} {
+		token, err := provider.VerifyIDToken(context.Background(), name)
+		if err != nil {
+			t.Fatalf("verify %s: %v", name, err)
+		}
+		if !token.Expiry.IsZero() {
+			t.Fatalf("%s expires at %v; default tokens must outlive the server process", name, token.Expiry)
+		}
+	}
+}

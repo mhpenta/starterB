@@ -11,9 +11,10 @@ import (
 func (h *HTTPHandlers) HomeHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		homeData := ui.HomeData{
-			Title:                 "Starter B",
-			Description:           "A production-minded Go starter with HTTP and MCP transports",
-			BackgroundInformation: "Starter B combines the Starter A web stack with Model Context Protocol transports, ready for your application.",
+			Title:                 h.App.Title,
+			Description:           h.App.Description,
+			BackgroundInformation: h.App.BackgroundInformation,
+			DocumentationURL:      h.App.WebsiteURL,
 			Year:                  time.Now().Year(),
 		}
 

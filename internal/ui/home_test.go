@@ -12,6 +12,7 @@ func TestHomePageUsesLocalStylesAndValidDocumentationLink(t *testing.T) {
 			Title:                 "Test",
 			Description:           "Test page",
 			BackgroundInformation: "Background",
+			DocumentationURL:      "https://example.com/docs",
 			Year:                  2026,
 		}),
 	)
@@ -28,10 +29,10 @@ func TestHomePageUsesLocalStylesAndValidDocumentationLink(t *testing.T) {
 	if strings.Contains(html, "tailwindcss") || strings.Contains(html, "cdn.jsdelivr.net") {
 		t.Fatal("page should not load runtime CSS from a CDN")
 	}
-	if !strings.Contains(html, documentationURL) {
+	if !strings.Contains(html, "https://example.com/docs") {
 		t.Fatal("page should link to project documentation")
 	}
-	if !strings.Contains(html, "© 2026 Starter B") {
+	if !strings.Contains(html, "© 2026 Test") {
 		t.Fatal("page should render the provided footer year")
 	}
 }

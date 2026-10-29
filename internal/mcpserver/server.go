@@ -2,28 +2,26 @@
 package mcpserver
 
 import (
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"log/slog"
-)
 
-const (
-	ServerName    = "starter-b"
-	ServerVersion = "0.1.0"
+	"github.com/mhpenta/starterB/internal/config"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // NewServer constructs an MCP server ready for application-specific tools.
 // No application tools are included in the starter.
-func NewServer(logger *slog.Logger) *mcp.Server {
+func NewServer(cfg config.MCP, logger *slog.Logger) *mcp.Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return mcp.NewServer(
 		&mcp.Implementation{
-			Name:        ServerName,
-			Title:       "Starter B",
-			Description: "Starter B MCP server",
-			Version:     ServerVersion,
-			WebsiteURL:  "https://github.com/mhpenta/starterB",
+			Name:        cfg.Name,
+			Title:       cfg.Title,
+			Description: cfg.Description,
+			Version:     cfg.Version,
+			WebsiteURL:  cfg.WebsiteURL,
 		},
 		&mcp.ServerOptions{
 			Logger:       logger,

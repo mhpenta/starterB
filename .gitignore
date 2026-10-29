@@ -10,6 +10,7 @@ main
 *.db
 *.db-shm
 *.db-wal
+*.log
 
 # Local environment and configuration may contain credentials.
 .env

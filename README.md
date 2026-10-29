@@ -89,7 +89,7 @@ A generic stdio client entry has this shape:
 
 MCP logs use stderr, keeping stdout clean for stdio protocol traffic. HTTP mode is stateless, enforces a 1 MiB request limit, propagates request cancellation, applies Go's cross-origin protection, retains the SDK's localhost/DNS-rebinding protection, and has no fixed write timeout so streaming remains valid.
 
-MCP HTTP uses the checked-in mock auth provider for local development. Before exposing it publicly, replace `auth.NewMockProvider()` in `cmd/main.go` with a production implementation of `auth.Servicer`. The auth middleware remains available for future protected web routes.
+MCP HTTP uses the checked-in mock auth provider for local development. Its tokens are public, so it is only allowed when `App.Environment` is `dev`; any other environment refuses to start MCP HTTP, and binding beyond localhost in `dev` logs a warning. Before deploying, replace `auth.NewMockProvider()` in `cmd/mcpauth.go` with a production implementation of `auth.Servicer`. The auth middleware remains available for future protected web routes.
 
 ## Configuration
 
@@ -111,6 +111,15 @@ ServerDomain = ""
 
 [App]
 Environment = "dev"
+Name = "starter-b"
+Title = "Starter B"
+Description = "A production-minded Go starter with HTTP and MCP transports"
+Version = "0.1.0"
+WebsiteURL = "https://github.com/mhpenta/starterB"
+BackgroundInformation = "Starter B combines the Starter A web stack with Model Context Protocol transports, ready for your application."
+
+[MCP]
+# Optional identity overrides; omitted or empty file values inherit from App.
 
 [Log]
 Format = "auto"
@@ -123,6 +132,12 @@ TursoConnectionString = "file:starter-b.db"
 
 Every setting has an environment-variable override (for example `SERVER_PORT`, `LOG_FORMAT`, `LOG_LEVEL`, `GOOGLE_CLOUD_PROJECT`, `TURSO_CONNECTION_STRING`), and environment variables win over the file.
 
+The `[App]` section owns the shared identity. `Name` is the programmatic identifier and default tracing service name; `Title` is the display name used in the page title, header, heading, and footer. `Description`, `BackgroundInformation`, and `WebsiteURL` supply the home page copy and documentation links. Environment overrides are `APP_NAME`, `APP_TITLE`, `APP_DESCRIPTION`, `APP_VERSION`, `APP_WEBSITE_URL`, and `APP_BACKGROUND_INFORMATION`.
+
+The `[MCP]` section can override `Name`, `Title`, `Description`, `Version`, and `WebsiteURL`; omitted or empty file values inherit from `[App]`. Its environment overrides are `MCP_NAME`, `MCP_TITLE`, `MCP_DESCRIPTION`, `MCP_VERSION`, and `MCP_WEBSITE_URL`. Explicit environment values take precedence, including empty optional metadata. MCP name and version must be nonblank when running MCP. The MCP health endpoint reports the same resolved name and version.
+
+Startup validates shared settings and the selected server's settings: web-only HTTPS and timeout requirements do not block MCP, and MCP identity requirements do not block the web server. Transport selection, listen host, and port use the `--mcp-transport`, `--mcp-host`, and `--mcp-port` flags.
+
 Use a remote Turso database by setting `TURSO_CONNECTION_STRING` in the environment so credentials are not committed.
 
 Local SQLite uses one pooled connection, so concurrent requests queue rather than compete for the database write lock. Each connection also waits up to five seconds for locks held by another process, such as a separate MCP server. Override this wait in milliseconds with `file:starter-b.db?_busy_timeout=10000`. Existing SQLite URL options are preserved. Remote Turso retains a pool of up to 25 connections.
@@ -131,15 +146,19 @@ Keep transactions short. While holding a transaction, execute its queries throug
 
 ## Logging
 
-Logs go to stderr through `log/slog`. `Log.Format` chooses the encoding:
+Logs go to stderr and append to `starter-b.log` in the working directory through `log/slog`. Configuration is loaded before the logger is created; configuration errors go to stderr. The file always contains one JSON record per line. `Log.Format` chooses the console encoding:
 
 | Format | Behavior |
 | --- | --- |
 | `auto` (default) | Text when started with `go run` or when stderr is a terminal; JSON otherwise |
-| `text` | Human-readable `key=value` lines |
+| `text` | Colored, human-readable output using `tint` |
 | `json` | One JSON object per line using Cloud Logging field names (`severity`, `message`, `time`) |
 
-The `go run` check looks at whether the executable lives in a `go-build` cache directory, so a deployed binary in a container gets JSON without any flags. `--verbose` forces debug level regardless of `Log.Level`. When `Log.GCPProjectID` (or `GOOGLE_CLOUD_PROJECT`) is set, request logs include the `logging.googleapis.com/trace` fields so Cloud Run log lines link to Cloud Trace.
+The `go run` check looks at whether the executable lives in a `go-build` cache directory, so a deployed binary in a container gets JSON without any flags. `--verbose` forces debug level for both outputs regardless of `Log.Level`. When `Log.GCPProjectID` (or `GOOGLE_CLOUD_PROJECT`) is set, request logs include the `logging.googleapis.com/trace` fields so Cloud Run log lines link to Cloud Trace.
+
+The logging package opens the file once for the process lifetime. Writes are unbuffered, and the OS closes the file on exit. If it cannot be opened, the error is reported to stderr and the application continues with console logging. Log files are ignored by Git; rotation is external. Healthcheck invocations use stderr only, and MCP stdio keeps stdout reserved for protocol messages.
+
+Tracing uses `App.Name` and `App.Environment` as defaults. `OTEL_RESOURCE_ATTRIBUTES` overrides those resource attributes, and `OTEL_SERVICE_NAME` takes precedence for the service name. Sampling defaults to parent-based 10%; setting `OTEL_TRACES_SAMPLER` delegates sampling to the SDK, including `OTEL_TRACES_SAMPLER_ARG` for ratio samplers. For example, `OTEL_TRACES_SAMPLER=always_on` records every span.
 
 ## Routes
 
@@ -186,6 +205,10 @@ docker run --rm -p 8080:8080 -v starter-b-data:/data starter-b
 docker build -f Dockerfile.mcp -t starter-b-mcp .
 docker run --rm -p 8081:8081 -v starter-b-data:/data starter-b-mcp
 ```
+
+Both images preserve their startup arguments and run the binary with `--healthcheck` for Docker's health probe. The probe uses the same configuration path, environment, server mode, and CLI port overrides, including paths containing spaces. It does not initialize the database or tracing. Web HTTPS probes verify the configured domain's certificate while connecting to the local HTTPS port. MCP container health checks require the HTTP transport.
+
+To check a running server manually, repeat its startup flags and add `--healthcheck`. Restart the server after changing its configuration file so the listener and probe use the same settings.
 
 Both images run as an unprivileged user and store the default local database in `/data`.
 

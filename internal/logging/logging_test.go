@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,7 +15,7 @@ import (
 
 func TestJSONFormatUsesCloudLoggingFieldNames(t *testing.T) {
 	var buffer bytes.Buffer
-	logger := New(Options{Format: FormatJSON, Writer: &buffer, Level: slog.LevelDebug})
+	logger := New(Options{Format: FormatJSON, Writer: &buffer, Level: "debug"})
 
 	logger.Warn("disk almost full", "percent", 91)
 
@@ -48,6 +50,104 @@ func TestTextFormatIsHumanReadable(t *testing.T) {
 	if !strings.Contains(line, "level=INFO") || !strings.Contains(line, `msg=started`) {
 		t.Fatalf("unexpected text line %q", line)
 	}
+}
+
+func TestConsoleAndFileLogging(t *testing.T) {
+	for _, format := range []string{FormatText, FormatJSON} {
+		t.Run(string(format), func(t *testing.T) {
+			var console bytes.Buffer
+			path := filepath.Join(t.TempDir(), "test.log")
+			logger := New(Options{
+				Format: format, Level: "debug", ColoredLogging: true,
+				Writer: &console, LogToFile: true, LogFileName: path,
+			}).With("service", "starter").WithGroup("request").With("method", "GET")
+			logger.Debug("request handled", "status", 200)
+			file := bytes.NewBuffer(readLogFile(t, path))
+
+			if !strings.Contains(console.String(), "request handled") {
+				t.Fatalf("console missing record: %q", console.String())
+			}
+			if gotColor := strings.Contains(console.String(), "\x1b["); gotColor != (format == FormatText) {
+				t.Fatalf("console color = %v for format %s", gotColor, format)
+			}
+			for name, output := range map[string]*bytes.Buffer{"console": &console, "file": file} {
+				if name == "console" && format == FormatText {
+					continue
+				}
+				var record map[string]any
+				if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+					t.Fatalf("decode %s: %v; output: %q", name, err, output.String())
+				}
+				if record["severity"] != "DEBUG" || record["message"] != "request handled" || record["service"] != "starter" {
+					t.Fatalf("unexpected %s record: %v", name, record)
+				}
+				request, ok := record["request"].(map[string]any)
+				if !ok || request["method"] != "GET" || request["status"] != float64(200) {
+					t.Fatalf("%s lost grouped attributes: %v", name, record)
+				}
+			}
+		})
+	}
+}
+
+func TestConsoleAndFileShareMinimumLevel(t *testing.T) {
+	var console bytes.Buffer
+	path := filepath.Join(t.TempDir(), "test.log")
+	logger := New(Options{
+		Format: FormatText, Level: "warn", Writer: &console, LogToFile: true, LogFileName: path,
+	})
+	logger.Info("filtered")
+	if console.Len() != 0 || len(readLogFile(t, path)) != 0 {
+		t.Fatal("below-threshold record reached a log output")
+	}
+	logger.Warn("visible")
+	if !strings.Contains(console.String(), "visible") || !strings.Contains(string(readLogFile(t, path)), "visible") {
+		t.Fatal("warning did not reach both outputs")
+	}
+}
+
+func TestGlobalLoggerAppendsAndHonorsVerbose(t *testing.T) {
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	var console bytes.Buffer
+	path := filepath.Join(t.TempDir(), "app.log")
+	for range 2 {
+		NewGlobalLogger(Options{Level: "error", Verbose: true, Writer: &console, LogToFile: true, LogFileName: path})
+		slog.Debug("appended")
+	}
+	lines := strings.Split(strings.TrimSpace(string(readLogFile(t, path))), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected two appended records, got %v", lines)
+	}
+	for _, line := range lines {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record["severity"] != "DEBUG" || record["message"] != "appended" {
+			t.Fatalf("unexpected record: %v", record)
+		}
+	}
+}
+
+func TestFileFailureKeepsConsoleLogging(t *testing.T) {
+	var console bytes.Buffer
+	logger := New(Options{Writer: &console, LogToFile: true, LogFileName: t.TempDir()})
+	logger.Info("still logging")
+	for _, message := range []string{"Error opening log file", "still logging"} {
+		if !strings.Contains(console.String(), message) {
+			t.Fatalf("console missing %q: %s", message, console.String())
+		}
+	}
+}
+
+func readLogFile(t *testing.T, path string) []byte {
+	t.Helper()
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contents
 }
 
 func TestResolveFormatDefaultsToJSONForNonTerminalWriters(t *testing.T) {

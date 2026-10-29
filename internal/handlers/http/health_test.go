@@ -3,6 +3,7 @@ package httphandlers
 import (
 	"context"
 	"errors"
+	"github.com/mhpenta/starterB/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,7 +16,7 @@ func (f readinessChecker) PingContext(ctx context.Context) error {
 }
 
 func TestHealthHandler(t *testing.T) {
-	handlers := New(nil, nil)
+	handlers := New(config.App{}, nil, nil)
 	recorder := httptest.NewRecorder()
 
 	handlers.HealthHandler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -45,7 +46,7 @@ func TestReadinessHandler(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handlers := New(nil, tt.check)
+			handlers := New(config.App{}, nil, tt.check)
 			recorder := httptest.NewRecorder()
 
 			handlers.ReadinessHandler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/readyz", nil))

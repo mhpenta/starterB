@@ -13,6 +13,20 @@ ServerDomain = ""
 
 [App]
 Environment = "dev"
+Name = "starter-b"
+Title = "Starter B"
+Description = "A production-minded Go starter with HTTP and MCP transports"
+Version = "0.1.0"
+WebsiteURL = "https://github.com/mhpenta/starterB"
+BackgroundInformation = "Starter B combines the Starter A web stack with Model Context Protocol transports, ready for your application."
+
+[MCP]
+# Optional identity overrides; omitted or empty file values inherit from App.
+# Name = "my-mcp-service"
+# Title = "My MCP Service"
+# Description = "Tools for my application"
+# Version = "1.0.0"
+# WebsiteURL = "https://example.com"
 
 [Log]
 # auto: text for `go run` or a terminal, Cloud Logging JSON otherwise.

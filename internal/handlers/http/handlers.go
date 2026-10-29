@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+
+	"github.com/mhpenta/starterB/internal/config"
 )
 
 type ReadinessChecker interface {
@@ -13,12 +15,14 @@ type ReadinessChecker interface {
 
 // HTTPHandlers handles HTTP-specific request/response logic
 type HTTPHandlers struct {
+	App              config.App
 	Logger           *slog.Logger
 	ReadinessChecker ReadinessChecker
 }
 
 // New creates a new HTTPHandlers instance
 func New(
+	app config.App,
 	logger *slog.Logger,
 	readinessChecker ReadinessChecker,
 ) *HTTPHandlers {
@@ -26,6 +30,7 @@ func New(
 		logger = slog.Default()
 	}
 	return &HTTPHandlers{
+		App:              app,
 		Logger:           logger,
 		ReadinessChecker: readinessChecker,
 	}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -18,49 +17,30 @@ import (
 	"github.com/mhpenta/starterB/internal/mcpserver"
 	"github.com/mhpenta/starterB/internal/observability"
 	"github.com/mhpenta/starterB/internal/server"
-
-	"github.com/jessevdk/go-flags"
 )
 
-// Options defines command-line options for the application
-type Options struct {
-	ConfigPath   string `short:"c" long:"config" description:"Path to configuration file" default:"config.toml"`
-	Verbose      bool   `short:"v" long:"verbose" description:"Show verbose debug information"`
-	MCP          bool   `long:"mcp" description:"Run the MCP server instead of the web application"`
-	MCPTransport string `long:"mcp-transport" description:"MCP transport: stdio or http" default:"stdio"`
-	MCPHost      string `long:"mcp-host" description:"MCP HTTP listen host" default:"127.0.0.1"`
-	MCPPort      string `long:"mcp-port" description:"MCP HTTP listen port" default:"8081"`
-}
-
 func main() {
-	var opts Options
-	if _, err := flags.Parse(&opts); err != nil {
-		var flagsErr *flags.Error
-		if errors.As(err, &flagsErr) && flagsErr.Type == flags.ErrHelp {
-			os.Exit(0)
-		}
-		// go-flags already printed the parse error
-		os.Exit(1)
+	opts := parseOptions()
+	mode := config.ModeWeb
+	if opts.MCP {
+		mode = config.ModeMCP
 	}
-
-	// Configuration has not been read yet, so start with an auto-detected
-	// logger and rebuild it once the configured format and level are known.
-	logger := newLogger(config.Log{}, opts.Verbose)
-	slog.SetDefault(logger)
-
-	cfg, err := config.Load(opts.ConfigPath)
+	cfg, err := config.Load(opts.ConfigPath, mode)
 	if err != nil {
-		logger.Error("Error loading config", "error", err)
+		slog.Error("Error loading config", "error", err)
 		os.Exit(1)
 	}
 
-	logger = newLogger(cfg.Log, opts.Verbose)
-	slog.SetDefault(logger)
+	logger := logging.NewGlobalLogger(logging.Options{
+		Format:         cfg.Log.Format,
+		Level:          cfg.Log.Level,
+		Verbose:        opts.Verbose,
+		ColoredLogging: true,
+		LogToFile:      !opts.Healthcheck,
+		LogFileName:    "starterb.log",
+	})
 
-	ctx, cancel := signal.NotifyContext(
-		context.Background(),
-		syscall.SIGINT,
-		syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
 	if err := run(ctx, logger, cfg, opts); err != nil {
@@ -69,31 +49,29 @@ func main() {
 	}
 }
 
-// newLogger builds the application logger from the Log configuration.
-// Verbose mode forces debug-level output. Config validation guarantees the
-// format and level parse, so parse failures fall back to auto/info.
-func newLogger(cfg config.Log, verbose bool) *slog.Logger {
-	format, err := logging.ParseFormat(cfg.Format)
-	if err != nil {
-		format = logging.FormatAuto
-	}
-	level, err := logging.ParseLevel(cfg.Level)
-	if err != nil {
-		level = slog.LevelInfo
-	}
-	if verbose {
-		level = slog.LevelDebug
-	}
-	return logging.New(logging.Options{
-		Format: format,
-		Level:  level,
-	})
-}
-
 func run(ctx context.Context, logger *slog.Logger, cfg *config.Config, opts Options) error {
+	if opts.Healthcheck {
+		return checkHealth(ctx, cfg, opts)
+	}
+
+	// Resolve MCP auth first so a refused configuration fails before the
+	// database is opened or migrated.
+	transportCfg := mcpserver.TransportConfig{
+		Transport: opts.MCPTransport,
+		Host:      opts.MCPHost,
+		Port:      opts.MCPPort,
+	}
+	var authProvider auth.Servicer
+	if opts.MCP {
+		var err error
+		if authProvider, err = newMCPAuthProvider(logger, cfg.App.Environment, transportCfg); err != nil {
+			return err
+		}
+	}
+
 	shutdownTracing, tracingEnabled, err := observability.InitTracing(
 		ctx,
-		"starter-b",
+		cfg.App.Name,
 		cfg.App.Environment,
 	)
 	if err != nil {
@@ -122,18 +100,13 @@ func run(ctx context.Context, logger *slog.Logger, cfg *config.Config, opts Opti
 	}(a)
 
 	if opts.MCP {
-		mcpServer := mcpserver.NewServer(a.Logger)
-		authProvider := auth.NewMockProvider()
-		return mcpserver.Run(ctx, a.Logger, mcpServer, authProvider, mcpserver.TransportConfig{
-			Transport: opts.MCPTransport,
-			Host:      opts.MCPHost,
-			Port:      opts.MCPPort,
-		})
+		mcpServer := mcpserver.NewServer(cfg.MCP, a.Logger)
+		return mcpserver.Run(ctx, cfg.MCP, a.Logger, mcpServer, authProvider, transportCfg)
 	}
 
 	httpServer, err := server.New(cfg.Server, server.Dependencies{
 		Logger:         a.Logger,
-		Handlers:       httphandlers.New(a.Logger, a.DBConn),
+		Handlers:       httphandlers.New(cfg.App, a.Logger, a.DBConn),
 		TraceProjectID: cfg.Log.GCPProjectID,
 	})
 	if err != nil {

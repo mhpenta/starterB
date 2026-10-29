@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mhpenta/starterB/internal/auth"
+	"github.com/mhpenta/starterB/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -42,6 +43,7 @@ type TransportConfig struct {
 // Run starts the selected MCP transport and blocks until it stops.
 func Run(
 	ctx context.Context,
+	identity config.MCP,
 	logger *slog.Logger,
 	server *mcp.Server,
 	authProvider auth.Servicer,
@@ -54,7 +56,7 @@ func Run(
 		logger = slog.Default()
 	}
 
-	transport, err := normalizedTransport(cfg.Transport)
+	transport, err := NormalizeTransport(cfg.Transport)
 	if err != nil {
 		return err
 	}
@@ -64,7 +66,7 @@ func Run(
 		logger.Info("Starting MCP server", "transport", TransportStdio)
 		return RunStdio(ctx, server)
 	case TransportHTTP:
-		handler, err := NewHTTPHandler(server, authProvider, logger)
+		handler, err := NewHTTPHandler(identity, server, authProvider, logger)
 		if err != nil {
 			return err
 		}
@@ -92,7 +94,8 @@ func RunStdio(ctx context.Context, server *mcp.Server) error {
 
 // NewHTTPHandler returns a mountable handler with an authenticated, stateless
 // Streamable HTTP endpoint and a public health endpoint.
-func NewHTTPHandler(server *mcp.Server, authProvider auth.Servicer, logger *slog.Logger) (http.Handler, error) {
+// identity must match the configuration used to construct server.
+func NewHTTPHandler(identity config.MCP, server *mcp.Server, authProvider auth.Servicer, logger *slog.Logger) (http.Handler, error) {
 	if server == nil {
 		return nil, errors.New("MCP server is required")
 	}
@@ -123,8 +126,8 @@ func NewHTTPHandler(server *mcp.Server, authProvider auth.Servicer, logger *slog
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(map[string]string{
 			"status":  "healthy",
-			"server":  ServerName,
-			"version": ServerVersion,
+			"server":  identity.Name,
+			"version": identity.Version,
 		}); err != nil {
 			logger.Error("Could not write MCP health response", "error", err)
 		}
@@ -186,7 +189,9 @@ func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port stri
 	return <-errCh
 }
 
-func normalizedTransport(transport string) (string, error) {
+// NormalizeTransport maps a transport flag value to TransportStdio or
+// TransportHTTP. An empty value selects stdio.
+func NormalizeTransport(transport string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(transport)) {
 	case "", TransportStdio:
 		return TransportStdio, nil

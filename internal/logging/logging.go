@@ -17,7 +17,9 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
+	"github.com/lmittmann/tint"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -27,44 +29,92 @@ type Format string
 const (
 	// FormatAuto picks text for interactive or `go run` sessions and JSON
 	// everywhere else.
-	FormatAuto Format = "auto"
+	FormatAuto = "auto"
 	// FormatText writes key=value lines meant for humans.
-	FormatText Format = "text"
+	FormatText = "text"
 	// FormatJSON writes one JSON object per line with Cloud Logging field names.
-	FormatJSON Format = "json"
+	FormatJSON = "json"
 )
 
 // Options configures New.
 type Options struct {
-	// Format is the requested encoding. Empty means FormatAuto.
-	Format Format
-	// Level is the minimum level to emit. Nil means slog.LevelInfo.
-	Level slog.Leveler
+	// Format is auto, text, or json. Empty means auto.
+	Format string
+	// Level is debug, info, warn, or error. Empty means info.
+	Level string
+	// Verbose overrides Level to enable debug output.
+	Verbose bool
 	// Writer receives log output. Nil means os.Stderr.
 	Writer io.Writer
+	// ColoredLogging uses tint's colored console format for text output.
+	ColoredLogging bool
+	// LogToFile appends JSON records to LogFileName in addition to the console.
+	LogToFile bool
+	// LogFileName defaults to app.log when file logging is enabled.
+	LogFileName string
 	// AddSource records the file and line of each log call.
 	AddSource bool
 }
 
-// New returns a logger built from opts.
+// NewGlobalLogger creates the application's logger and installs it as slog's default.
+func NewGlobalLogger(opts Options) *slog.Logger {
+	logger := New(opts)
+	slog.SetDefault(logger)
+	return logger
+}
+
+// New returns a logger built from opts. Log files are unbuffered and kept open
+// for the process lifetime, like stderr; the OS closes them when the process exits.
 func New(opts Options) *slog.Logger {
+	format, _ := ParseFormat(opts.Format)
+	level, _ := ParseLevel(opts.Level)
+	if opts.Verbose {
+		level = slog.LevelDebug
+	}
 	writer := opts.Writer
 	if writer == nil {
 		writer = os.Stderr
 	}
 
 	handlerOptions := &slog.HandlerOptions{
-		Level:     opts.Level,
+		Level:     level,
 		AddSource: opts.AddSource,
 	}
 
-	switch ResolveFormat(opts.Format, writer) {
+	var consoleHandler slog.Handler
+	switch ResolveFormat(format, writer) {
 	case FormatJSON:
 		handlerOptions.ReplaceAttr = replaceCloudLoggingAttrs
-		return slog.New(slog.NewJSONHandler(writer, handlerOptions))
+		consoleHandler = slog.NewJSONHandler(writer, handlerOptions)
 	default:
-		return slog.New(slog.NewTextHandler(writer, handlerOptions))
+		if opts.ColoredLogging {
+			consoleHandler = tint.NewHandler(writer, &tint.Options{
+				Level:      level,
+				AddSource:  opts.AddSource,
+				TimeFormat: time.Kitchen,
+			})
+		} else {
+			consoleHandler = slog.NewTextHandler(writer, handlerOptions)
+		}
 	}
+	if !opts.LogToFile {
+		return slog.New(consoleHandler)
+	}
+	if opts.LogFileName == "" {
+		opts.LogFileName = "app.log"
+	}
+	file, err := os.OpenFile(opts.LogFileName, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		logger := slog.New(consoleHandler)
+		logger.Error("Error opening log file", "error", err)
+		return logger
+	}
+	fileHandler := slog.NewJSONHandler(file, &slog.HandlerOptions{
+		Level:       level,
+		AddSource:   opts.AddSource,
+		ReplaceAttr: replaceCloudLoggingAttrs,
+	})
+	return slog.New(slog.NewMultiHandler(consoleHandler, fileHandler))
 }
 
 // ParseFormat converts a configuration string into a Format.

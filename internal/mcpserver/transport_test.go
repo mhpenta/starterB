@@ -2,7 +2,7 @@ package mcpserver
 
 import (
 	"context"
-	"io"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,8 +16,9 @@ import (
 )
 
 func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
-	server := NewServer(discardLogger())
-	handler, err := NewHTTPHandler(server, auth.NewMockProvider(), discardLogger())
+	cfg := testServerConfig()
+	server := NewServer(cfg, discardLogger())
+	handler, err := NewHTTPHandler(cfg, server, auth.NewMockProvider(), discardLogger())
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)
 	}
@@ -32,12 +33,12 @@ func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
 	if healthResponse.StatusCode != http.StatusOK {
 		t.Fatalf("health status = %d, want 200", healthResponse.StatusCode)
 	}
-	healthBody, err := io.ReadAll(healthResponse.Body)
-	if err != nil {
-		t.Fatalf("read health body: %v", err)
+	var health map[string]string
+	if err := json.NewDecoder(healthResponse.Body).Decode(&health); err != nil {
+		t.Fatalf("decode health body: %v", err)
 	}
-	if !strings.Contains(string(healthBody), `"server":"starter-b"`) {
-		t.Fatalf("health body = %s", healthBody)
+	if health["status"] != "healthy" || health["server"] != cfg.Name || health["version"] != cfg.Version {
+		t.Fatalf("health body = %v, want configured name and version", health)
 	}
 
 	unauthorized, err := http.Post(httpServer.URL+EndpointPath, "application/json", strings.NewReader(`{}`))
@@ -62,6 +63,10 @@ func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
 		t.Fatalf("connect authenticated HTTP client: %v", err)
 	}
 	t.Cleanup(func() { _ = clientSession.Close() })
+	info := clientSession.InitializeResult().ServerInfo
+	if info.Name != health["server"] || info.Version != health["version"] {
+		t.Fatalf("server info = %+v, does not match health response %v", info, health)
+	}
 	tools, err := clientSession.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("list tools over HTTP: %v", err)
@@ -72,8 +77,9 @@ func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
 }
 
 func TestHTTPHandlerRejectsCrossOriginAndOversizedRequests(t *testing.T) {
-	server := NewServer(discardLogger())
-	handler, err := NewHTTPHandler(server, auth.NewMockProvider(), discardLogger())
+	cfg := testServerConfig()
+	server := NewServer(cfg, discardLogger())
+	handler, err := NewHTTPHandler(cfg, server, auth.NewMockProvider(), discardLogger())
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)
 	}
@@ -113,12 +119,12 @@ func TestTransportConfiguration(t *testing.T) {
 		{input: "http", want: TransportHTTP},
 		{input: "streamable-http", want: TransportHTTP},
 	} {
-		got, err := normalizedTransport(test.input)
+		got, err := NormalizeTransport(test.input)
 		if err != nil || got != test.want {
-			t.Errorf("normalizedTransport(%q) = %q, %v; want %q", test.input, got, err, test.want)
+			t.Errorf("NormalizeTransport(%q) = %q, %v; want %q", test.input, got, err, test.want)
 		}
 	}
-	if _, err := normalizedTransport("sse"); err == nil {
+	if _, err := NormalizeTransport("sse"); err == nil {
 		t.Fatal("unsupported transport should fail")
 	}
 	if address, err := httpAddress(DefaultHost, DefaultPort); err != nil || address != "127.0.0.1:8081" {

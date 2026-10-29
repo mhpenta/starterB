@@ -8,8 +8,6 @@ import (
 	h "maragu.dev/gomponents/html"
 )
 
-const documentationURL = "https://github.com/mhpenta/starterB"
-
 const stylesheet = `
 :root {
   color-scheme: dark;
@@ -50,6 +48,7 @@ type HomeData struct {
 	Title                 string
 	Description           string
 	BackgroundInformation string
+	DocumentationURL      string
 	Year                  int
 }
 
@@ -69,7 +68,7 @@ func Page(pageData PageData, content g.Node) g.Node {
 func MainContent(homeData HomeData) g.Node {
 	return h.Div(
 		h.Class("app-shell"),
-		SimpleHeader(),
+		SimpleHeader(homeData.Title, homeData.DocumentationURL),
 		h.Main(
 			h.Class("container main-content"),
 			h.Div(
@@ -80,35 +79,35 @@ func MainContent(homeData HomeData) g.Node {
 					h.Class("card"),
 					h.H2(g.Text("About")),
 					h.P(g.Text(homeData.BackgroundInformation)),
-					h.A(h.Href(documentationURL), g.Text("Documentation →")),
+					g.If(homeData.DocumentationURL != "", h.A(h.Href(homeData.DocumentationURL), g.Text("Documentation →"))),
 				),
 			),
 		),
-		SimpleFooter(homeData.Year),
+		SimpleFooter(homeData.Year, homeData.Title),
 	)
 }
 
 // SimpleHeader renders the site header.
-func SimpleHeader() g.Node {
+func SimpleHeader(title, documentationURL string) g.Node {
 	return h.Header(
 		h.Class("site-header"),
 		h.Div(
 			h.Class("container header-content"),
-			h.A(h.Href("/"), h.Class("brand"), g.Text("Starter B")),
-			h.Nav(
+			h.A(h.Href("/"), h.Class("brand"), g.Text(title)),
+			g.If(documentationURL != "", h.Nav(
 				h.A(h.Href(documentationURL), g.Text("Docs")),
-			),
+			)),
 		),
 	)
 }
 
 // SimpleFooter renders the site footer.
-func SimpleFooter(year int) g.Node {
+func SimpleFooter(year int, title string) g.Node {
 	return h.Footer(
 		h.Class("site-footer"),
 		h.Div(
 			h.Class("container"),
-			h.Small(g.Text(fmt.Sprintf("© %d Starter B", year))),
+			h.Small(g.Text(fmt.Sprintf("© %d %s", year, title))),
 		),
 	)
 }

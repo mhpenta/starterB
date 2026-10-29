@@ -29,27 +29,31 @@ func InitTracing(
 		return func(context.Context) error { return nil }, false, nil
 	}
 
+	res, err := resource.New(ctx,
+		resource.WithTelemetrySDK(),
+		resource.WithAttributes(
+			attribute.String("service.name", serviceName),
+			attribute.String("deployment.environment.name", environment),
+		),
+		resource.WithFromEnv(),
+	)
+	if err != nil {
+		return nil, false, err
+	}
+
 	exporter, err := otlptracehttp.New(ctx)
 	if err != nil {
 		return nil, false, err
 	}
-
-	res, err := resource.Merge(
-		resource.Default(),
-		resource.NewSchemaless(
-			attribute.String("service.name", serviceName),
-			attribute.String("deployment.environment.name", environment),
-		),
-	)
-	if err != nil {
-		return nil, false, err
-	}
-
-	provider := sdktrace.NewTracerProvider(
+	opts := []sdktrace.TracerProviderOption{
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithResource(res),
-		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0.1))),
-	)
+	}
+	// Keep the starter's 10% default, but let the SDK honor explicit OTEL settings.
+	if _, set := os.LookupEnv("OTEL_TRACES_SAMPLER"); !set {
+		opts = append(opts, sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0.1))))
+	}
+	provider := sdktrace.NewTracerProvider(opts...)
 	otel.SetTracerProvider(provider)
 
 	return provider.Shutdown, true, nil

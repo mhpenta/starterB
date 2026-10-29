@@ -2,6 +2,7 @@ package routes
 
 import (
 	"github.com/go-chi/chi/v5"
+	"github.com/mhpenta/starterB/internal/config"
 	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
 	"io"
 	"log/slog"
@@ -12,7 +13,7 @@ import (
 
 func TestHomeRouteRemainsPublic(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handlers := httphandlers.New(logger, nil)
+	handlers := httphandlers.New(config.App{}, logger, nil)
 	router := chi.NewRouter()
 	RegisterRoutes(router, handlers)
 
