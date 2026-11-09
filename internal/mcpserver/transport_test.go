@@ -146,7 +146,7 @@ func TestRunStandaloneHTTPReturnsListenError(t *testing.T) {
 	defer listener.Close()
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 
-	err = RunStandaloneHTTP(context.Background(), discardLogger(), "127.0.0.1", port, http.NewServeMux())
+	err = RunStandaloneHTTP(context.Background(), discardLogger(), "127.0.0.1", port, http.NewServeMux(), 0)
 	if err == nil || !strings.Contains(err.Error(), "could not start MCP HTTP server") {
 		t.Fatalf("listen error = %v", err)
 	}

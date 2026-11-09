@@ -116,6 +116,13 @@ TursoConnectionString = "file:test.db"
 	if cfg.Log.Level != "info" {
 		t.Fatalf("Log.Level = %q, want info", cfg.Log.Level)
 	}
+	// Development-only behavior must be opted into, never defaulted into.
+	if cfg.App.Environment != ProductionEnvironment {
+		t.Fatalf("Environment = %q, want %q by default", cfg.App.Environment, ProductionEnvironment)
+	}
+	if cfg.Server.ShutdownTimeoutInSeconds != 8 {
+		t.Fatalf("ShutdownTimeoutInSeconds = %d, want 8", cfg.Server.ShutdownTimeoutInSeconds)
+	}
 	wantMCP := MCP{
 		Name: "starter-b", Title: "Starter B", Description: "A production-minded Go starter with HTTP and MCP transports",
 		Version: "0.1.0", WebsiteURL: "https://github.com/mhpenta/starterB",
@@ -252,6 +259,8 @@ func TestLoadValidatesSelectedMode(t *testing.T) {
 		{"MCP validates version", ModeMCP, "MCP_VERSION", "", "MCP.Version"},
 		{"MCP validates logging", ModeMCP, "LOG_FORMAT", "invalid", "Log.Format"},
 		{"MCP validates database", ModeMCP, "TURSO_CONNECTION_STRING", "", "Database.TursoConnectionString"},
+		{"web validates shutdown timeout", ModeWeb, "SHUTDOWN_TIMEOUT_IN_SECONDS", "0", "Server.ShutdownTimeoutInSeconds"},
+		{"MCP validates shutdown timeout", ModeMCP, "SHUTDOWN_TIMEOUT_IN_SECONDS", "0", "Server.ShutdownTimeoutInSeconds"},
 		{"unknown mode", Mode("other"), "LOG_FORMAT", "text", "unsupported server mode"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

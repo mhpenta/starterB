@@ -187,3 +187,62 @@ func TestRunStopsOnContextCancel(t *testing.T) {
 		t.Fatal("Run did not return after context cancellation")
 	}
 }
+
+func TestCORSOnlyAllowsConfiguredOrigins(t *testing.T) {
+	const allowed, other = "http://localhost:3000", "https://evil.example"
+	for _, tc := range []struct {
+		name    string
+		origins []string
+		origin  string
+		want    string
+	}{
+		{"configured origin is allowed", []string{allowed}, allowed, allowed},
+		{"other origin is not allowed", []string{allowed}, other, ""},
+		{"no origins configured allows none", nil, other, ""},
+		{"blank entries allow none", []string{"", "  "}, other, ""},
+		{"wildcard is an explicit opt-in", []string{"*"}, other, "*"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testServerConfig("0")
+			cfg.AllowedCorsURLs = tc.origins
+			logger := discardLogger()
+			handler, err := NewHandler(cfg, Dependencies{
+				Logger:   logger,
+				Handlers: httphandlers.New(config.App{}, logger, nil),
+			})
+			if err != nil {
+				t.Fatalf("NewHandler: %v", err)
+			}
+
+			request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+			request.Header.Set("Origin", tc.origin)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+
+			if response.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", response.Code)
+			}
+			if got := response.Header().Get("Access-Control-Allow-Origin"); got != tc.want {
+				t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNewUsesConfiguredShutdownTimeout(t *testing.T) {
+	logger := discardLogger()
+	deps := Dependencies{Logger: logger, Handlers: httphandlers.New(config.App{}, logger, nil)}
+
+	cfg := testServerConfig("0")
+	cfg.ShutdownTimeoutInSeconds = 3
+	srv, err := New(cfg, deps)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if srv.ShutdownTimeout != 3*time.Second {
+		t.Fatalf("ShutdownTimeout = %v, want 3s", srv.ShutdownTimeout)
+	}
+	if DefaultShutdownTimeout >= 10*time.Second {
+		t.Fatalf("DefaultShutdownTimeout = %v, must stay below the 10s SIGTERM grace period", DefaultShutdownTimeout)
+	}
+}

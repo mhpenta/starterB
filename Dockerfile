@@ -1,4 +1,6 @@
-FROM golang:1.26.5-alpine AS build
+# Keep in step with the go directive in go.mod.
+ARG GO_VERSION=1.26.10
+FROM golang:${GO_VERSION}-alpine AS build
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -20,6 +22,8 @@ COPY --chown=starter:starter cmd/config.toml /app/config.toml
 COPY --chmod=755 docker/entrypoint.sh /app/entrypoint.sh
 
 ENV TURSO_CONNECTION_STRING=file:/data/starter-b.db
+# The bundled config.toml carries local-development defaults; images are prod.
+ENV ENVIRONMENT=prod
 
 USER starter
 VOLUME ["/data"]

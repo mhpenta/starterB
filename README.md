@@ -18,7 +18,7 @@ It provides application infrastructure with no sample domain model, CRUD endpoin
 
 ## Requirements
 
-- Go 1.26.5 or newer
+- Go 1.26.10 or newer
 - `sqlc` only when regenerating database code
 - Docker only when building or running container images
 
@@ -89,7 +89,12 @@ A generic stdio client entry has this shape:
 
 MCP logs use stderr, keeping stdout clean for stdio protocol traffic. HTTP mode is stateless, enforces a 1 MiB request limit, propagates request cancellation, applies Go's cross-origin protection, retains the SDK's localhost/DNS-rebinding protection, and has no fixed write timeout so streaming remains valid.
 
-MCP HTTP uses the checked-in mock auth provider for local development. Its tokens are public, so it is only allowed when `App.Environment` is `dev`; any other environment refuses to start MCP HTTP, and binding beyond localhost in `dev` logs a warning. Before deploying, replace `auth.NewMockProvider()` in `cmd/mcpauth.go` with a production implementation of `auth.Servicer`. The auth middleware remains available for future protected web routes.
+MCP HTTP uses the checked-in mock auth provider for local development. Its tokens are public, so it starts only when both of these hold:
+
+- `App.Environment` is `dev`. The checked-in `cmd/config.toml` sets that for local runs; when the setting is absent the environment is `prod`, and the container images set `ENVIRONMENT=prod`.
+- The listen host is loopback (`127.0.0.1`, `::1`, or `localhost`). Binding wider requires `--mcp-allow-nonlocal-mock-auth` (or `MCP_ALLOW_NONLOCAL_MOCK_AUTH=true`) and logs a warning.
+
+Anything else refuses to start MCP HTTP. Before deploying, replace `auth.NewMockProvider()` in `cmd/mcpauth.go` with a production implementation of `auth.Servicer`. The auth middleware remains available for future protected web routes.
 
 ## Configuration
 
@@ -105,6 +110,7 @@ TaskTimeOutInSeconds = 30
 ReadTimeoutInSeconds = 15
 WriteTimeoutInSeconds = 35
 IdleTimeoutInSeconds = 60
+ShutdownTimeoutInSeconds = 8
 RateLimitRequestsPerSecond = 20
 RateLimitBurst = 40
 ServerDomain = ""
@@ -137,6 +143,12 @@ The `[App]` section owns the shared identity. `Name` is the programmatic identif
 The `[MCP]` section can override `Name`, `Title`, `Description`, `Version`, and `WebsiteURL`; omitted or empty file values inherit from `[App]`. Its environment overrides are `MCP_NAME`, `MCP_TITLE`, `MCP_DESCRIPTION`, `MCP_VERSION`, and `MCP_WEBSITE_URL`. Explicit environment values take precedence, including empty optional metadata. MCP name and version must be nonblank when running MCP. The MCP health endpoint reports the same resolved name and version.
 
 Startup validates shared settings and the selected server's settings: web-only HTTPS and timeout requirements do not block MCP, and MCP identity requirements do not block the web server. Transport selection, listen host, and port use the `--mcp-transport`, `--mcp-host`, and `--mcp-port` flags.
+
+`Server.AllowedCorsURLs` (`ALLOWED_CORS_URLS`, comma-separated) lists the browser origins allowed to call the web server. An empty list sends no CORS headers, so browsers block cross-origin callers; `"*"` allows any origin.
+
+`Server.ShutdownTimeoutInSeconds` (`SHUTDOWN_TIMEOUT_IN_SECONDS`, default 8) bounds graceful shutdown of the web and MCP HTTP servers. Keep it below the platform's grace period between SIGTERM and SIGKILL, which is 10 seconds on Docker and Cloud Run, so the process still closes its database and flushes traces.
+
+`App.Environment` (`ENVIRONMENT`) defaults to `prod` when unset. Only `dev` enables development-only behavior.
 
 Use a remote Turso database by setting `TURSO_CONNECTION_STRING` in the environment so credentials are not committed.
 
@@ -192,6 +204,8 @@ make docker-build     # starter-b web image
 make docker-build-mcp # starter-b-mcp image
 ```
 
+Each migration runs in one transaction that first claims its version, so several instances starting against the same database apply it exactly once; the others wait and then skip it.
+
 Add numbered `.sql` migrations to `internal/database/schema/` and sqlc queries to `internal/database/queries/`. Then run `make generate` and commit the generated `internal/database/repo/` files. Until queries are added, `make generate` is a no-op. A fresh database contains only migration bookkeeping; existing database tables are left intact.
 
 ## Docker
@@ -201,10 +215,16 @@ Add numbered `.sql` migrations to `internal/database/schema/` and sqlc queries t
 docker build -t starter-b .
 docker run --rm -p 8080:8080 -v starter-b-data:/data starter-b
 
-# MCP Streamable HTTP server
+# MCP Streamable HTTP server, development only: mock auth with public tokens,
+# so the port is published on loopback and the opt-ins are explicit.
 docker build -f Dockerfile.mcp -t starter-b-mcp .
-docker run --rm -p 8081:8081 -v starter-b-data:/data starter-b-mcp
+docker run --rm -p 127.0.0.1:8081:8081 -v starter-b-data:/data \
+  -e ENVIRONMENT=dev -e MCP_ALLOW_NONLOCAL_MOCK_AUTH=true starter-b-mcp
 ```
+
+Both images set `ENVIRONMENT=prod`. Without the two development variables above, the MCP image exits at startup with an error until a production `auth.Servicer` is wired in `cmd/mcpauth.go`.
+
+The Go toolchain version lives in the `go` directive in `go.mod`, which CI reads, and in the `GO_VERSION` build argument of both Dockerfiles. CI runs `govulncheck`; bump both places together when it reports a fixed standard-library vulnerability.
 
 Both images preserve their startup arguments and run the binary with `--healthcheck` for Docker's health probe. The probe uses the same configuration path, environment, server mode, and CLI port overrides, including paths containing spaces. It does not initialize the database or tracing. Web HTTPS probes verify the configured domain's certificate while connecting to the local HTTPS port. MCP container health checks require the HTTP transport.
 

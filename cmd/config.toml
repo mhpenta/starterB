@@ -2,16 +2,21 @@
 Port = "8080"
 EnableHTTPS = false
 HTTPSPort = "443"
+# Browser origins allowed to call this server. Empty allows none; "*" allows any.
 AllowedCorsURLs = ["http://localhost:3000"]
 TaskTimeOutInSeconds = 30
 ReadTimeoutInSeconds = 15
 WriteTimeoutInSeconds = 35
 IdleTimeoutInSeconds = 60
+# Graceful shutdown bound for the web and MCP HTTP servers. Keep it below the
+# platform's SIGTERM grace period (10 seconds on Docker and Cloud Run).
+ShutdownTimeoutInSeconds = 8
 RateLimitRequestsPerSecond = 20
 RateLimitBurst = 40
 ServerDomain = ""
 
 [App]
+# "dev" enables MCP HTTP mock auth. When unset, the environment is "prod".
 Environment = "dev"
 Name = "starter-b"
 Title = "Starter B"

@@ -30,7 +30,11 @@ const (
 	HealthPath   = "/mcp/health"
 
 	mcpMaxRequestBodySize = 1 << 20 // 1 MiB
-	mcpShutdownTimeout    = 10 * time.Second
+
+	// DefaultShutdownTimeout bounds graceful shutdown when TransportConfig
+	// leaves it unset. It sits below the 10 second grace period Docker and
+	// Cloud Run allow between SIGTERM and SIGKILL.
+	DefaultShutdownTimeout = 8 * time.Second
 )
 
 // TransportConfig selects and configures the MCP transport.
@@ -38,6 +42,9 @@ type TransportConfig struct {
 	Transport string
 	Host      string
 	Port      string
+	// ShutdownTimeout bounds graceful shutdown of the HTTP transport. Zero
+	// means DefaultShutdownTimeout.
+	ShutdownTimeout time.Duration
 }
 
 // Run starts the selected MCP transport and blocks until it stops.
@@ -70,7 +77,7 @@ func Run(
 		if err != nil {
 			return err
 		}
-		return RunStandaloneHTTP(ctx, logger, cfg.Host, cfg.Port, handler)
+		return RunStandaloneHTTP(ctx, logger, cfg.Host, cfg.Port, handler, cfg.ShutdownTimeout)
 	default:
 		panic("unreachable MCP transport")
 	}
@@ -136,7 +143,9 @@ func NewHTTPHandler(identity config.MCP, server *mcp.Server, authProvider auth.S
 }
 
 // RunStandaloneHTTP serves a mountable MCP handler on a dedicated address.
-func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port string, handler http.Handler) error {
+// After ctx is cancelled it waits up to shutdownTimeout for in-flight requests;
+// zero means DefaultShutdownTimeout.
+func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port string, handler http.Handler, shutdownTimeout time.Duration) error {
 	address, err := httpAddress(host, port)
 	if err != nil {
 		return err
@@ -146,6 +155,9 @@ func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port stri
 	}
 	if logger == nil {
 		logger = slog.Default()
+	}
+	if shutdownTimeout <= 0 {
+		shutdownTimeout = DefaultShutdownTimeout
 	}
 
 	server := &http.Server{
@@ -175,7 +187,7 @@ func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port stri
 		logger.Info("Shutdown signal received, stopping MCP server")
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), mcpShutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		if closeErr := server.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {

@@ -57,14 +57,15 @@ func run(ctx context.Context, logger *slog.Logger, cfg *config.Config, opts Opti
 	// Resolve MCP auth first so a refused configuration fails before the
 	// database is opened or migrated.
 	transportCfg := mcpserver.TransportConfig{
-		Transport: opts.MCPTransport,
-		Host:      opts.MCPHost,
-		Port:      opts.MCPPort,
+		Transport:       opts.MCPTransport,
+		Host:            opts.MCPHost,
+		Port:            opts.MCPPort,
+		ShutdownTimeout: time.Duration(cfg.Server.ShutdownTimeoutInSeconds) * time.Second,
 	}
 	var authProvider auth.Servicer
 	if opts.MCP {
 		var err error
-		if authProvider, err = newMCPAuthProvider(logger, cfg.App.Environment, transportCfg); err != nil {
+		if authProvider, err = newMCPAuthProvider(logger, cfg.App.Environment, transportCfg, opts.MCPAllowNonLocalMockAuth); err != nil {
 			return err
 		}
 	}

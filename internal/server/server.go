@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mhpenta/starterB/internal/config"
@@ -29,10 +30,11 @@ const (
 	readHeaderTimeout  = 10 * time.Second
 	maxRequestBodySize = 1 << 20 // 1 MiB
 
-	// DefaultShutdownTimeout bounds graceful shutdown. Platforms that send
-	// SIGTERM with a short grace period, such as Cloud Run's 10 seconds,
-	// should set Server.ShutdownTimeout below that limit.
-	DefaultShutdownTimeout = 30 * time.Second
+	// DefaultShutdownTimeout bounds graceful shutdown when
+	// Server.ShutdownTimeoutInSeconds is unset. It sits below the 10 second
+	// grace period Docker and Cloud Run allow between SIGTERM and SIGKILL, so
+	// the process still closes its database and flushes traces.
+	DefaultShutdownTimeout = 8 * time.Second
 )
 
 // Dependencies are the collaborators the HTTP server needs. Handlers are required;
@@ -81,11 +83,6 @@ func NewHandler(cfg config.Server, deps Dependencies) (http.Handler, error) {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(time.Duration(cfg.TaskTimeOutInSeconds) * time.Second)) // Use the longest timeout for all routes by default
 
-	corsHandler := cors.New(cors.Options{
-		AllowedOrigins: cfg.AllowedCorsURLs,
-		AllowedMethods: []string{"GET", "POST", "DELETE", "PUT", "OPTIONS"},
-		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type"},
-	})
 	r.Get("/healthz", deps.Handlers.HealthHandler())
 	r.Get("/readyz", deps.Handlers.ReadinessHandler())
 	r.Handle("/metrics", metricsHandler)
@@ -94,10 +91,34 @@ func NewHandler(cfg config.Server, deps Dependencies) (http.Handler, error) {
 		routes.RegisterRoutes(r, deps.Handlers)
 	})
 
+	// rs/cors treats an empty origin list as "allow every origin", so CORS is
+	// only installed when origins are configured. Without it the server sends
+	// no CORS headers and browsers keep cross-origin callers out.
+	var app http.Handler = r
+	if origins := configuredOrigins(cfg.AllowedCorsURLs); len(origins) > 0 {
+		app = cors.New(cors.Options{
+			AllowedOrigins: origins,
+			AllowedMethods: []string{"GET", "POST", "DELETE", "PUT", "OPTIONS"},
+			AllowedHeaders: []string{"Accept", "Authorization", "Content-Type"},
+		}).Handler(r)
+	}
+
 	return http.MaxBytesHandler(
-		otelhttp.NewHandler(corsHandler.Handler(r), "http.server"),
+		otelhttp.NewHandler(app, "http.server"),
 		maxRequestBodySize,
 	), nil
+}
+
+// configuredOrigins drops blank entries, which an empty environment override
+// or a stray comma can produce.
+func configuredOrigins(origins []string) []string {
+	var configured []string
+	for _, origin := range origins {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			configured = append(configured, origin)
+		}
+	}
+	return configured
 }
 
 // Server runs one or more http.Server instances until the context is
@@ -134,10 +155,13 @@ func New(cfg config.Server, deps Dependencies) (*Server, error) {
 		}
 	}
 
+	shutdownTimeout := time.Duration(cfg.ShutdownTimeoutInSeconds) * time.Second
+
 	if !cfg.EnableHTTPS {
 		return &Server{
-			logger:  logger,
-			servers: []managedServer{{name: "HTTP server", server: newHTTPServer(":"+cfg.Port, handler)}},
+			logger:          logger,
+			servers:         []managedServer{{name: "HTTP server", server: newHTTPServer(":"+cfg.Port, handler)}},
+			ShutdownTimeout: shutdownTimeout,
 		}, nil
 	}
 
@@ -159,6 +183,7 @@ func New(cfg config.Server, deps Dependencies) (*Server, error) {
 			{name: "HTTPS server", server: httpsServer, useTLS: true},
 			{name: "HTTP redirect server", server: redirectServer},
 		},
+		ShutdownTimeout: shutdownTimeout,
 	}, nil
 }
 

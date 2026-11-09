@@ -66,6 +66,12 @@ func migrationApplied(ctx context.Context, db *sql.DB, version string) (bool, er
 	return count > 0, nil
 }
 
+// applyMigration claims the version and runs its statements in one
+// transaction. Instances that start together can all pass the unlocked
+// migrationApplied check, so the claim is what decides who applies: its insert
+// takes the database write lock, later instances wait on it, and once the
+// winner commits they find the version recorded and skip the statements. A
+// failed migration rolls its claim back with it.
 func applyMigration(ctx context.Context, db *sql.DB, version, statement string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -73,15 +79,25 @@ func applyMigration(ctx context.Context, db *sql.DB, version, statement string) 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	claim, err := tx.ExecContext(
+		ctx,
+		"INSERT INTO schema_migrations (version) VALUES (?) ON CONFLICT (version) DO NOTHING",
+		version,
+	)
+	if err != nil {
+		return fmt.Errorf("record migration %q: %w", version, err)
+	}
+	claimed, err := claim.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("record migration %q: %w", version, err)
+	}
+	if claimed == 0 {
+		// Another instance applied it between the check and the claim.
+		return nil
+	}
+
 	if _, err := tx.ExecContext(ctx, statement); err != nil {
 		return fmt.Errorf("apply migration %q: %w", version, err)
-	}
-	if _, err := tx.ExecContext(
-		ctx,
-		"INSERT INTO schema_migrations (version) VALUES (?)",
-		version,
-	); err != nil {
-		return fmt.Errorf("record migration %q: %w", version, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration %q: %w", version, err)

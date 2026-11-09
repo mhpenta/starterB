@@ -17,7 +17,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.5"
+          go-version-file: go.mod
           cache: true
 
       - name: Check formatting
@@ -31,3 +31,8 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+      # Fails when the code reaches a known vulnerability in the Go toolchain
+      # or a dependency. Bump the go directive in go.mod to pick up fixes.
+      - name: Check for known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

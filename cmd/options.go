@@ -16,6 +16,10 @@ type Options struct {
 	MCPHost      string `long:"mcp-host" description:"MCP HTTP listen host" default:"127.0.0.1"`
 	MCPPort      string `long:"mcp-port" description:"MCP HTTP listen port" default:"8081"`
 	Healthcheck  bool   `long:"healthcheck" description:"Check the HTTP health endpoint using the selected mode and configuration"`
+
+	// MCPAllowNonLocalMockAuth is the explicit opt-in for serving the mock
+	// auth provider's published tokens on a non-loopback address.
+	MCPAllowNonLocalMockAuth bool `long:"mcp-allow-nonlocal-mock-auth" env:"MCP_ALLOW_NONLOCAL_MOCK_AUTH" description:"Development only: let MCP HTTP use the mock auth provider on a non-loopback host"`
 }
 
 func parseOptions() Options {

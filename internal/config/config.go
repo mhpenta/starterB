@@ -34,7 +34,9 @@ type Config struct {
 
 // App contains application-wide settings
 type App struct {
-	Environment           string `toml:"Environment" env:"ENVIRONMENT" env-default:"dev"`
+	// Environment defaults to prod so a deployment that forgets to set it
+	// never enables development-only behavior such as MCP mock auth.
+	Environment           string `toml:"Environment" env:"ENVIRONMENT" env-default:"prod"`
 	Name                  string `toml:"Name" env:"APP_NAME" env-default:"starter-b"`
 	Title                 string `toml:"Title" env:"APP_TITLE" env-default:"Starter B"`
 	Description           string `toml:"Description" env:"APP_DESCRIPTION" env-default:"A production-minded Go starter with HTTP and MCP transports"`
@@ -64,7 +66,11 @@ type Server struct {
 	IdleTimeoutInSeconds       int      `toml:"IdleTimeoutInSeconds" env:"IDLE_TIMEOUT_IN_SECONDS" env-default:"60"`
 	RateLimitRequestsPerSecond float64  `toml:"RateLimitRequestsPerSecond" env:"RATE_LIMIT_REQUESTS_PER_SECOND" env-default:"20"`
 	RateLimitBurst             int      `toml:"RateLimitBurst" env:"RATE_LIMIT_BURST" env-default:"40"`
-	ServerDomain               string   `toml:"ServerDomain" env:"SERVER_DOMAIN"`
+	// ShutdownTimeoutInSeconds bounds graceful shutdown of the web and MCP
+	// HTTP servers. Keep it below the platform's SIGTERM grace period, which
+	// is 10 seconds on Docker and Cloud Run.
+	ShutdownTimeoutInSeconds int    `toml:"ShutdownTimeoutInSeconds" env:"SHUTDOWN_TIMEOUT_IN_SECONDS" env-default:"8"`
+	ServerDomain             string `toml:"ServerDomain" env:"SERVER_DOMAIN"`
 }
 
 // Log controls log output. Format "auto" writes human-readable text when the
@@ -133,6 +139,10 @@ func (c *Config) validate(mode Mode) error {
 		if err := parsed.UnmarshalText([]byte(level)); err != nil {
 			return fmt.Errorf("Log.Level %q is not supported (use debug, info, warn, or error)", c.Log.Level)
 		}
+	}
+	// Both the web server and MCP HTTP shut down within this bound.
+	if c.Server.ShutdownTimeoutInSeconds <= 0 {
+		return errors.New("Server.ShutdownTimeoutInSeconds must be positive")
 	}
 	switch mode {
 	case ModeWeb:
