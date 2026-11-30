@@ -10,11 +10,11 @@ func TokenFromContext(ctx context.Context) (*Token, bool) {
 }
 
 // MustTokenFromContext extracts the auth token from context.
-// Panics if no token is present - use only in routes protected by RequireAuth.
+// Panics if no token is present - use only in routes protected by Require.
 func MustTokenFromContext(ctx context.Context) *Token {
 	token, ok := TokenFromContext(ctx)
 	if !ok || token == nil {
-		panic("auth: MustTokenFromContext called without token in context - is RequireAuth middleware applied?")
+		panic("auth: MustTokenFromContext called without token in context - is Require middleware applied?")
 	}
 	return token
 }

@@ -6,17 +6,19 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/mhpenta/starterB/internal/app"
 	"github.com/mhpenta/starterB/internal/auth"
 	"github.com/mhpenta/starterB/internal/config"
-	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
 	"github.com/mhpenta/starterB/internal/logging"
 	"github.com/mhpenta/starterB/internal/mcpserver"
 	"github.com/mhpenta/starterB/internal/observability"
 	"github.com/mhpenta/starterB/internal/server"
+	"github.com/mhpenta/starterB/internal/shutdown"
+	"github.com/mhpenta/starterB/internal/web"
 )
 
 func main() {
@@ -31,14 +33,18 @@ func main() {
 		os.Exit(1)
 	}
 
-	logger := logging.NewGlobalLogger(logging.Options{
-		Format:         cfg.Log.Format,
-		Level:          cfg.Log.Level,
-		Verbose:        opts.Verbose,
-		ColoredLogging: true,
-		LogToFile:      !opts.Healthcheck,
-		LogFileName:    "starterb.log",
+	var logFile string
+	if !opts.Healthcheck {
+		logFile = "starterb.log"
+	}
+	logger := logging.New(logging.Options{
+		Format:  cfg.Log.Format,
+		Level:   cfg.Log.Level,
+		Verbose: opts.Verbose,
+		Color:   true,
+		File:    logFile,
 	})
+	slog.SetDefault(logger)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -54,13 +60,17 @@ func run(ctx context.Context, logger *slog.Logger, cfg *config.Config, opts Opti
 		return checkHealth(ctx, cfg, opts)
 	}
 
+	budget := shutdown.New(time.Duration(cfg.Server.ShutdownTimeoutInSeconds) * time.Second)
+	return budget.Run(ctx, func() error { return serve(ctx, logger, cfg, opts, budget) })
+}
+
+func serve(ctx context.Context, logger *slog.Logger, cfg *config.Config, opts Options, budget *shutdown.Budget) error {
 	// Resolve MCP auth first so a refused configuration fails before the
 	// database is opened or migrated.
 	transportCfg := mcpserver.TransportConfig{
-		Transport:       opts.MCPTransport,
-		Host:            opts.MCPHost,
-		Port:            opts.MCPPort,
-		ShutdownTimeout: time.Duration(cfg.Server.ShutdownTimeoutInSeconds) * time.Second,
+		Transport: opts.MCPTransport,
+		Host:      opts.MCPHost,
+		Port:      opts.MCPPort,
 	}
 	var authProvider auth.Servicer
 	if opts.MCP {
@@ -81,37 +91,41 @@ func run(ctx context.Context, logger *slog.Logger, cfg *config.Config, opts Opti
 	if tracingEnabled {
 		logger.Info("OTLP tracing enabled")
 	}
+	var a *app.App
 	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownCtx, cancel := budget.CleanupContext()
 		defer cancel()
+		var closing sync.WaitGroup
+		if a != nil {
+			closing.Go(func() {
+				if err := a.Close(); err != nil {
+					logger.Error("Error closing application", "error", err)
+				}
+			})
+		}
 		if err := shutdownTracing(shutdownCtx); err != nil {
 			logger.Error("Could not flush traces", "error", err)
 		}
+		closing.Wait()
 	}()
 
-	a, err := app.New(ctx, logger, cfg)
+	a, err = app.New(ctx, logger, cfg)
 	if err != nil {
 		return fmt.Errorf("app initialization error: %w", err)
 	}
-	defer func(a *app.Application) {
-		err := a.Close()
-		if err != nil {
-			logger.Error("Error closing application", "error", err)
-		}
-	}(a)
 
 	if opts.MCP {
-		mcpServer := mcpserver.NewServer(cfg.MCP, a.Logger)
-		return mcpserver.Run(ctx, cfg.MCP, a.Logger, mcpServer, authProvider, transportCfg)
+		mcpServer := mcpserver.New(cfg.MCP, a.Logger)
+		return mcpserver.Run(ctx, cfg.MCP, a.Logger, mcpServer, authProvider, transportCfg, budget)
 	}
 
 	httpServer, err := server.New(cfg.Server, server.Dependencies{
 		Logger:         a.Logger,
-		Handlers:       httphandlers.New(cfg.App, a.Logger, a.DBConn),
+		Handlers:       web.New(cfg.App, a.Logger, a.DB),
 		TraceProjectID: cfg.Log.GCPProjectID,
 	})
 	if err != nil {
 		return fmt.Errorf("initialize HTTP server: %w", err)
 	}
-	return httpServer.Run(ctx)
+	return httpServer.Run(ctx, budget)
 }

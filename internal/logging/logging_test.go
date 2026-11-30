@@ -58,8 +58,8 @@ func TestConsoleAndFileLogging(t *testing.T) {
 			var console bytes.Buffer
 			path := filepath.Join(t.TempDir(), "test.log")
 			logger := New(Options{
-				Format: format, Level: "debug", ColoredLogging: true,
-				Writer: &console, LogToFile: true, LogFileName: path,
+				Format: format, Level: "debug", Color: true,
+				Writer: &console, File: path,
 			}).With("service", "starter").WithGroup("request").With("method", "GET")
 			logger.Debug("request handled", "status", 200)
 			file := bytes.NewBuffer(readLogFile(t, path))
@@ -94,7 +94,7 @@ func TestConsoleAndFileShareMinimumLevel(t *testing.T) {
 	var console bytes.Buffer
 	path := filepath.Join(t.TempDir(), "test.log")
 	logger := New(Options{
-		Format: FormatText, Level: "warn", Writer: &console, LogToFile: true, LogFileName: path,
+		Format: FormatText, Level: "warn", Writer: &console, File: path,
 	})
 	logger.Info("filtered")
 	if console.Len() != 0 || len(readLogFile(t, path)) != 0 {
@@ -106,14 +106,12 @@ func TestConsoleAndFileShareMinimumLevel(t *testing.T) {
 	}
 }
 
-func TestGlobalLoggerAppendsAndHonorsVerbose(t *testing.T) {
-	previous := slog.Default()
-	t.Cleanup(func() { slog.SetDefault(previous) })
+func TestLoggerAppendsAndHonorsVerbose(t *testing.T) {
 	var console bytes.Buffer
 	path := filepath.Join(t.TempDir(), "app.log")
 	for range 2 {
-		NewGlobalLogger(Options{Level: "error", Verbose: true, Writer: &console, LogToFile: true, LogFileName: path})
-		slog.Debug("appended")
+		logger := New(Options{Level: "error", Verbose: true, Writer: &console, File: path})
+		logger.Debug("appended")
 	}
 	lines := strings.Split(strings.TrimSpace(string(readLogFile(t, path))), "\n")
 	if len(lines) != 2 {
@@ -132,7 +130,7 @@ func TestGlobalLoggerAppendsAndHonorsVerbose(t *testing.T) {
 
 func TestFileFailureKeepsConsoleLogging(t *testing.T) {
 	var console bytes.Buffer
-	logger := New(Options{Writer: &console, LogToFile: true, LogFileName: t.TempDir()})
+	logger := New(Options{Writer: &console, File: t.TempDir()})
 	logger.Info("still logging")
 	for _, message := range []string{"Error opening log file", "still logging"} {
 		if !strings.Contains(console.String(), message) {

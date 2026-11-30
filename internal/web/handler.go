@@ -1,4 +1,4 @@
-package httphandlers
+package web
 
 import (
 	"context"
@@ -13,23 +13,23 @@ type ReadinessChecker interface {
 	PingContext(context.Context) error
 }
 
-// HTTPHandlers handles HTTP-specific request/response logic
-type HTTPHandlers struct {
+// Handler handles HTTP-specific request/response logic.
+type Handler struct {
 	App              config.App
 	Logger           *slog.Logger
 	ReadinessChecker ReadinessChecker
 }
 
-// New creates a new HTTPHandlers instance
+// New creates a new Handler instance.
 func New(
 	app config.App,
 	logger *slog.Logger,
 	readinessChecker ReadinessChecker,
-) *HTTPHandlers {
+) *Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &HTTPHandlers{
+	return &Handler{
 		App:              app,
 		Logger:           logger,
 		ReadinessChecker: readinessChecker,
@@ -37,7 +37,7 @@ func New(
 }
 
 // respond sends a JSON response with the given status code and data
-func (h *HTTPHandlers) respond(w http.ResponseWriter, status int, data any) {
+func (h *Handler) respond(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if data != nil {

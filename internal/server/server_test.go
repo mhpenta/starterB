@@ -15,7 +15,8 @@ import (
 
 	"github.com/mhpenta/starterB/internal/config"
 	"github.com/mhpenta/starterB/internal/database"
-	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
+	"github.com/mhpenta/starterB/internal/shutdown"
+	"github.com/mhpenta/starterB/internal/web"
 )
 
 func testServerConfig(port string) config.Server {
@@ -40,9 +41,7 @@ func discardLogger() *slog.Logger {
 func newTestHandler(t *testing.T) http.Handler {
 	t.Helper()
 
-	conn, err := database.GetConnection(config.Database{
-		TursoConnectionString: "file:" + filepath.Join(t.TempDir(), "e2e.db"),
-	})
+	conn, err := database.Open(t.Context(), "file:"+filepath.Join(t.TempDir(), "e2e.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
@@ -54,7 +53,7 @@ func newTestHandler(t *testing.T) http.Handler {
 	logger := discardLogger()
 	handler, err := NewHandler(testServerConfig("0"), Dependencies{
 		Logger:   logger,
-		Handlers: httphandlers.New(config.App{}, logger, conn),
+		Handlers: web.New(config.App{}, logger, conn),
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
@@ -65,6 +64,38 @@ func newTestHandler(t *testing.T) http.Handler {
 func TestNewHandlerRequiresDependencies(t *testing.T) {
 	if _, err := NewHandler(testServerConfig("0"), Dependencies{}); err == nil {
 		t.Fatal("expected error without handlers")
+	}
+}
+
+func TestHTTPSRedirectListener(t *testing.T) {
+	const path = "/files/a%2Fb?tag=one&tag=two%20words"
+	for _, tc := range []struct {
+		name, port, method, path string
+		status                   int
+		location                 string
+	}{
+		{"custom port", "9443", http.MethodGet, path, http.StatusFound, "https://app.example:9443" + path},
+		{"default port", "443", http.MethodHead, "/search?", http.StatusFound, "https://app.example/search?"},
+		{"POST requires HTTPS", "9443", http.MethodPost, "/", http.StatusBadRequest, ""},
+		{"ACME checks the request host", "9443", http.MethodGet, "/.well-known/acme-challenge/token", http.StatusForbidden, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testServerConfig("8080")
+			cfg.EnableHTTPS = true
+			cfg.ServerDomain = "app.example"
+			cfg.HTTPSPort = tc.port
+			srv, err := New(cfg, Dependencies{Handlers: web.New(config.App{}, nil, nil)})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			request := httptest.NewRequest(tc.method, "http://alias.example:8080"+tc.path, nil)
+			response := httptest.NewRecorder()
+			srv.servers[1].server.Handler.ServeHTTP(response, request)
+			if got := response.Header().Get("Location"); response.Code != tc.status || got != tc.location {
+				t.Errorf("status %d, Location %q; want %d, %q", response.Code, got, tc.status, tc.location)
+			}
+		})
 	}
 }
 
@@ -126,13 +157,13 @@ func TestRunReturnsListenError(t *testing.T) {
 	logger := discardLogger()
 	srv, err := New(testServerConfig(strconv.Itoa(port)), Dependencies{
 		Logger:   logger,
-		Handlers: httphandlers.New(config.App{}, logger, nil),
+		Handlers: web.New(config.App{}, logger, nil),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 
-	err = srv.Run(ctx)
+	err = srv.Run(ctx, shutdown.New(time.Second))
 	if err == nil {
 		t.Fatal("expected listen error, got nil")
 	}
@@ -152,16 +183,15 @@ func TestRunStopsOnContextCancel(t *testing.T) {
 	logger := discardLogger()
 	srv, err := New(testServerConfig(strconv.Itoa(port)), Dependencies{
 		Logger:   logger,
-		Handlers: httphandlers.New(config.App{}, logger, nil),
+		Handlers: web.New(config.App{}, logger, nil),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	srv.ShutdownTimeout = 2 * time.Second
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- srv.Run(ctx) }()
+	go func() { done <- srv.Run(ctx, shutdown.New(2*time.Second)) }()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -208,7 +238,7 @@ func TestCORSOnlyAllowsConfiguredOrigins(t *testing.T) {
 			logger := discardLogger()
 			handler, err := NewHandler(cfg, Dependencies{
 				Logger:   logger,
-				Handlers: httphandlers.New(config.App{}, logger, nil),
+				Handlers: web.New(config.App{}, logger, nil),
 			})
 			if err != nil {
 				t.Fatalf("NewHandler: %v", err)
@@ -226,23 +256,5 @@ func TestCORSOnlyAllowsConfiguredOrigins(t *testing.T) {
 				t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestNewUsesConfiguredShutdownTimeout(t *testing.T) {
-	logger := discardLogger()
-	deps := Dependencies{Logger: logger, Handlers: httphandlers.New(config.App{}, logger, nil)}
-
-	cfg := testServerConfig("0")
-	cfg.ShutdownTimeoutInSeconds = 3
-	srv, err := New(cfg, deps)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	if srv.ShutdownTimeout != 3*time.Second {
-		t.Fatalf("ShutdownTimeout = %v, want 3s", srv.ShutdownTimeout)
-	}
-	if DefaultShutdownTimeout >= 10*time.Second {
-		t.Fatalf("DefaultShutdownTimeout = %v, must stay below the 10s SIGTERM grace period", DefaultShutdownTimeout)
 	}
 }

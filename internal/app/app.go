@@ -11,47 +11,46 @@ import (
 	"github.com/mhpenta/starterB/internal/database"
 )
 
-// Application is a dependency container for the application.
+// App is a dependency container for the application.
 // It holds the shared resources used by the application.
-type Application struct {
+type App struct {
 	AppCtx context.Context
 	Logger *slog.Logger
 	Config *config.Config
-	DBConn *sql.DB
+	DB     *sql.DB
 }
 
-// New creates a new Application instance with the provided dependencies
-func New(appCtx context.Context, logger *slog.Logger, cfg *config.Config) (*Application, error) {
-
-	dbConn, err := database.GetConnection(cfg.Database)
+// New creates a new App instance with the provided dependencies.
+func New(appCtx context.Context, logger *slog.Logger, cfg *config.Config) (*App, error) {
+	db, err := database.Open(appCtx, cfg.Database.TursoConnectionString)
 	if err != nil {
 		return nil, fmt.Errorf("error getting db connection: %w", err)
 	}
-	if err := database.ApplyMigrations(appCtx, dbConn); err != nil {
-		_ = dbConn.Close()
+	if err := database.ApplyMigrations(appCtx, db); err != nil {
+		_ = db.Close()
 		return nil, fmt.Errorf("apply database migrations: %w", err)
 	}
 
-	return &Application{
+	return &App{
 		AppCtx: appCtx,
 		Logger: logger,
 		Config: cfg,
-		DBConn: dbConn,
+		DB:     db,
 	}, nil
 }
 
-func (a *Application) Close() error {
+func (a *App) Close() error {
 	if a == nil {
 		return nil
 	}
 
 	var allErrors []error
 
-	if a.DBConn != nil {
-		if err := a.DBConn.Close(); err != nil {
+	if a.DB != nil {
+		if err := a.DB.Close(); err != nil {
 			allErrors = append(allErrors, fmt.Errorf("closing database: %w", err))
 		}
-		a.DBConn = nil
+		a.DB = nil
 	}
 
 	if len(allErrors) > 0 {

@@ -1,12 +1,13 @@
-package httphandlers
+package web
 
 import (
 	"context"
 	"errors"
-	"github.com/mhpenta/starterB/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/mhpenta/starterB/internal/config"
 )
 
 type readinessChecker func(context.Context) error
@@ -15,18 +16,18 @@ func (f readinessChecker) PingContext(ctx context.Context) error {
 	return f(ctx)
 }
 
-func TestHealthHandler(t *testing.T) {
-	handlers := New(config.App{}, nil, nil)
+func TestHealth(t *testing.T) {
+	h := New(config.App{}, nil, nil)
 	recorder := httptest.NewRecorder()
 
-	handlers.HealthHandler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	h.Health().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
 	}
 }
 
-func TestReadinessHandler(t *testing.T) {
+func TestReadiness(t *testing.T) {
 	tests := []struct {
 		name     string
 		check    readinessChecker
@@ -46,10 +47,10 @@ func TestReadinessHandler(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handlers := New(config.App{}, nil, tt.check)
+			h := New(config.App{}, nil, tt.check)
 			recorder := httptest.NewRecorder()
 
-			handlers.ReadinessHandler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+			h.Readiness().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 
 			if recorder.Code != tt.wantCode {
 				t.Fatalf("status = %d, want %d", recorder.Code, tt.wantCode)

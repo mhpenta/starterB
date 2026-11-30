@@ -1,4 +1,4 @@
-package httphandlers
+package web
 
 import (
 	"context"
@@ -8,15 +8,15 @@ import (
 
 const readinessTimeout = 2 * time.Second
 
-// HealthHandler reports whether the process is running.
-func (h *HTTPHandlers) HealthHandler() http.HandlerFunc {
+// Health reports whether the process is running.
+func (h *Handler) Health() http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		h.respond(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 }
 
-// ReadinessHandler reports whether required dependencies are available.
-func (h *HTTPHandlers) ReadinessHandler() http.HandlerFunc {
+// Readiness reports whether required dependencies are available.
+func (h *Handler) Readiness() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if h.ReadinessChecker == nil {
 			h.respond(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})

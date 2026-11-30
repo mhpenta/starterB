@@ -66,9 +66,7 @@ type Server struct {
 	IdleTimeoutInSeconds       int      `toml:"IdleTimeoutInSeconds" env:"IDLE_TIMEOUT_IN_SECONDS" env-default:"60"`
 	RateLimitRequestsPerSecond float64  `toml:"RateLimitRequestsPerSecond" env:"RATE_LIMIT_REQUESTS_PER_SECOND" env-default:"20"`
 	RateLimitBurst             int      `toml:"RateLimitBurst" env:"RATE_LIMIT_BURST" env-default:"40"`
-	// ShutdownTimeoutInSeconds bounds graceful shutdown of the web and MCP
-	// HTTP servers. Keep it below the platform's SIGTERM grace period, which
-	// is 10 seconds on Docker and Cloud Run.
+	// ShutdownTimeoutInSeconds bounds HTTP draining, database cleanup, and trace flushing together.
 	ShutdownTimeoutInSeconds int    `toml:"ShutdownTimeoutInSeconds" env:"SHUTDOWN_TIMEOUT_IN_SECONDS" env-default:"8"`
 	ServerDomain             string `toml:"ServerDomain" env:"SERVER_DOMAIN"`
 }

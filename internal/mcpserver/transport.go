@@ -15,6 +15,7 @@ import (
 
 	"github.com/mhpenta/starterB/internal/auth"
 	"github.com/mhpenta/starterB/internal/config"
+	"github.com/mhpenta/starterB/internal/shutdown"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -29,12 +30,8 @@ const (
 	EndpointPath = "/mcp"
 	HealthPath   = "/mcp/health"
 
-	mcpMaxRequestBodySize = 1 << 20 // 1 MiB
+	maxRequestBodySize = 1 << 20 // 1 MiB
 
-	// DefaultShutdownTimeout bounds graceful shutdown when TransportConfig
-	// leaves it unset. It sits below the 10 second grace period Docker and
-	// Cloud Run allow between SIGTERM and SIGKILL.
-	DefaultShutdownTimeout = 8 * time.Second
 )
 
 // TransportConfig selects and configures the MCP transport.
@@ -42,9 +39,6 @@ type TransportConfig struct {
 	Transport string
 	Host      string
 	Port      string
-	// ShutdownTimeout bounds graceful shutdown of the HTTP transport. Zero
-	// means DefaultShutdownTimeout.
-	ShutdownTimeout time.Duration
 }
 
 // Run starts the selected MCP transport and blocks until it stops.
@@ -55,6 +49,7 @@ func Run(
 	server *mcp.Server,
 	authProvider auth.Servicer,
 	cfg TransportConfig,
+	budget *shutdown.Budget,
 ) error {
 	if server == nil {
 		return errors.New("MCP server is required")
@@ -77,7 +72,7 @@ func Run(
 		if err != nil {
 			return err
 		}
-		return RunStandaloneHTTP(ctx, logger, cfg.Host, cfg.Port, handler, cfg.ShutdownTimeout)
+		return RunStandaloneHTTP(ctx, logger, cfg.Host, cfg.Port, handler, budget)
 	default:
 		panic("unreachable MCP transport")
 	}
@@ -118,14 +113,14 @@ func NewHTTPHandler(identity config.MCP, server *mcp.Server, authProvider auth.S
 		&mcp.StreamableHTTPOptions{
 			Stateless:                    true,
 			Logger:                       logger,
-			MaxRequestBodyBytes:          mcpMaxRequestBodySize,
+			MaxRequestBodyBytes:          maxRequestBodySize,
 			PropagateRequestCancellation: true,
 		},
 	)
 
 	originProtection := http.NewCrossOriginProtection()
 	mcpHandler := originProtection.Handler(streamable)
-	mcpHandler = auth.RequireAuth(authProvider)(mcpHandler)
+	mcpHandler = auth.Require(authProvider)(mcpHandler)
 
 	mux := http.NewServeMux()
 	mux.Handle(EndpointPath, mcpHandler)
@@ -143,9 +138,8 @@ func NewHTTPHandler(identity config.MCP, server *mcp.Server, authProvider auth.S
 }
 
 // RunStandaloneHTTP serves a mountable MCP handler on a dedicated address.
-// After ctx is cancelled it waits up to shutdownTimeout for in-flight requests;
-// zero means DefaultShutdownTimeout.
-func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port string, handler http.Handler, shutdownTimeout time.Duration) error {
+// In-flight requests drain within the shared process shutdown budget.
+func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port string, handler http.Handler, budget *shutdown.Budget) error {
 	address, err := httpAddress(host, port)
 	if err != nil {
 		return err
@@ -155,9 +149,6 @@ func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port stri
 	}
 	if logger == nil {
 		logger = slog.Default()
-	}
-	if shutdownTimeout <= 0 {
-		shutdownTimeout = DefaultShutdownTimeout
 	}
 
 	server := &http.Server{
@@ -187,7 +178,7 @@ func RunStandaloneHTTP(ctx context.Context, logger *slog.Logger, host, port stri
 		logger.Info("Shutdown signal received, stopping MCP server")
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := budget.DrainContext()
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		if closeErr := server.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {

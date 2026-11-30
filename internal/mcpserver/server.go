@@ -9,9 +9,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// NewServer constructs an MCP server ready for application-specific tools.
+// New constructs an MCP server ready for application-specific tools.
 // No application tools are included in the starter.
-func NewServer(cfg config.MCP, logger *slog.Logger) *mcp.Server {
+func New(cfg config.MCP, logger *slog.Logger) *mcp.Server {
 	if logger == nil {
 		logger = slog.Default()
 	}

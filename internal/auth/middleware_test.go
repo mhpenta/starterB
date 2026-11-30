@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-func TestRequireAuthWithBearerTokenAddsTokenToContext(t *testing.T) {
+func TestRequireWithBearerTokenAddsTokenToContext(t *testing.T) {
 	provider := NewMockProvider()
-	handler := RequireAuth(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Require(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := TokenFromContext(r.Context())
 		if !ok {
 			t.Fatal("expected token in context")
@@ -20,7 +20,7 @@ func TestRequireAuthWithBearerTokenAddsTokenToContext(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(AuthHeader, BearerPrefix+"test-token-1")
+	req.Header.Set(Header, BearerPrefix+"test-token-1")
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -30,9 +30,9 @@ func TestRequireAuthWithBearerTokenAddsTokenToContext(t *testing.T) {
 	}
 }
 
-func TestRequireAuthWithSessionCookieAddsTokenToContext(t *testing.T) {
+func TestRequireWithSessionCookieAddsTokenToContext(t *testing.T) {
 	provider := NewMockProvider()
-	handler := RequireAuth(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Require(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := MustTokenFromContext(r.Context())
 		if token.UID != "user-admin" {
 			t.Fatalf("UID = %q, want user-admin", token.UID)
@@ -51,9 +51,9 @@ func TestRequireAuthWithSessionCookieAddsTokenToContext(t *testing.T) {
 	}
 }
 
-func TestRequireAuthRejectsMissingToken(t *testing.T) {
+func TestRequireRejectsMissingToken(t *testing.T) {
 	provider := NewMockProvider()
-	handler := RequireAuth(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Require(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("next handler should not run")
 	}))
 
@@ -67,9 +67,9 @@ func TestRequireAuthRejectsMissingToken(t *testing.T) {
 	}
 }
 
-func TestOptionalAuthAllowsInvalidTokenWithoutContext(t *testing.T) {
+func TestOptionalAllowsInvalidTokenWithoutContext(t *testing.T) {
 	provider := NewMockProvider()
-	handler := OptionalAuth(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Optional(provider)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if token, ok := TokenFromContext(r.Context()); ok || token != nil {
 			t.Fatalf("expected no token in context, got %#v", token)
 		}
@@ -77,7 +77,7 @@ func TestOptionalAuthAllowsInvalidTokenWithoutContext(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(AuthHeader, BearerPrefix+"bad-token")
+	req.Header.Set(Header, BearerPrefix+"bad-token")
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)

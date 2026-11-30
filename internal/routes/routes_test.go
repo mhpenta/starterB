@@ -1,21 +1,22 @@
 package routes
 
 import (
-	"github.com/go-chi/chi/v5"
-	"github.com/mhpenta/starterB/internal/config"
-	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/mhpenta/starterB/internal/config"
+	"github.com/mhpenta/starterB/internal/web"
 )
 
 func TestHomeRouteRemainsPublic(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handlers := httphandlers.New(config.App{}, logger, nil)
+	h := web.New(config.App{}, logger, nil)
 	router := chi.NewRouter()
-	RegisterRoutes(router, handlers)
+	Register(router, h)
 
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))

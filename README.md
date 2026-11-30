@@ -11,14 +11,14 @@ It provides application infrastructure with no sample domain model, CRUD endpoin
 - sqlc configuration ready for application queries
 - Gomponents HTML rendering
 - Authentication middleware and authenticated MCP HTTP transport
-- Official Go MCP SDK v1.7.0
+- Official Go MCP SDK
 - MCP over stdio or stateless Streamable HTTP
 - Request limits, origin protection, graceful shutdown, health checks, metrics, and optional OTLP tracing
 - CI plus separate web and MCP container images
 
 ## Requirements
 
-- Go 1.26.10 or newer
+- Go 1.26.11 or newer
 - `sqlc` only when regenerating database code
 - Docker only when building or running container images
 
@@ -146,7 +146,7 @@ Startup validates shared settings and the selected server's settings: web-only H
 
 `Server.AllowedCorsURLs` (`ALLOWED_CORS_URLS`, comma-separated) lists the browser origins allowed to call the web server. An empty list sends no CORS headers, so browsers block cross-origin callers; `"*"` allows any origin.
 
-`Server.ShutdownTimeoutInSeconds` (`SHUTDOWN_TIMEOUT_IN_SECONDS`, default 8) bounds graceful shutdown of the web and MCP HTTP servers. Keep it below the platform's grace period between SIGTERM and SIGKILL, which is 10 seconds on Docker and Cloud Run, so the process still closes its database and flushes traces.
+`Server.ShutdownTimeoutInSeconds` (`SHUTDOWN_TIMEOUT_IN_SECONDS`, default 8) bounds total process shutdown. The web and MCP HTTP servers can use the first three quarters to drain requests. Database cleanup and trace flushing then run together with all remaining time. With the default, requests get up to six seconds and cleanup has at least two seconds reserved. Keep the total below your platform's SIGTERM grace period.
 
 `App.Environment` (`ENVIRONMENT`) defaults to `prod` when unset. Only `dev` enables development-only behavior.
 
@@ -158,7 +158,7 @@ Keep transactions short. While holding a transaction, execute its queries throug
 
 ## Logging
 
-Logs go to stderr and append to `starter-b.log` in the working directory through `log/slog`. Configuration is loaded before the logger is created; configuration errors go to stderr. The file always contains one JSON record per line. `Log.Format` chooses the console encoding:
+Logs go to stderr and append to `starterb.log` in the working directory through `log/slog`. Configuration errors go to stderr before the logger starts. The file always contains one JSON record per line. `Log.Format` chooses the console encoding.
 
 | Format | Behavior |
 | --- | --- |
@@ -188,7 +188,7 @@ Tracing uses `App.Name` and `App.Environment` as defaults. `OTEL_RESOURCE_ATTRIB
 - `internal/app/` assembles shared dependencies and owns their lifecycle.
 - `internal/server/` builds the HTTP middleware chain and runs the listening servers.
 - `internal/logging/` builds the logger and switches between text and JSON output.
-- `internal/handlers/http/` adapts HTTP requests and responses.
+- `internal/web/` adapts HTTP requests and responses.
 - `internal/mcpserver/` initializes the MCP server and its stdio and HTTP transports.
 - `internal/database/` owns connections and migrations, with directories ready for application schema and sqlc queries.
 - `internal/auth/` contains the auth contract, middleware, and mock provider.

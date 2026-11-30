@@ -1,5 +1,5 @@
 # Keep in step with the go directive in go.mod.
-ARG GO_VERSION=1.26.10
+ARG GO_VERSION=1.26.11
 FROM golang:${GO_VERSION}-alpine AS build
 
 WORKDIR /src

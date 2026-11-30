@@ -1,4 +1,4 @@
-package httphandlers
+package web
 
 import (
 	"net/http"
@@ -10,12 +10,12 @@ import (
 )
 
 func TestHomeUsesConfiguredBranding(t *testing.T) {
-	handler := New(config.App{
+	h := New(config.App{
 		Title: "Acme & Co", Description: "Custom description", BackgroundInformation: "Custom background",
 		WebsiteURL: "https://example.com/docs",
 	}, nil, nil)
 	response := httptest.NewRecorder()
-	handler.HomeHandler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	h.Home().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
 	body := response.Body.String()
 	for _, text := range []string{"<title>Acme &amp; Co</title>", "Custom description", "Custom background", "https://example.com/docs"} {
 		if !strings.Contains(body, text) {

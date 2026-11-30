@@ -9,15 +9,17 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mhpenta/starterB/internal/auth"
+	"github.com/mhpenta/starterB/internal/shutdown"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
 	cfg := testServerConfig()
-	server := NewServer(cfg, discardLogger())
+	server := New(cfg, discardLogger())
 	handler, err := NewHTTPHandler(cfg, server, auth.NewMockProvider(), discardLogger())
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)
@@ -78,7 +80,7 @@ func TestHTTPHandlerAuthenticationHealthAndMCP(t *testing.T) {
 
 func TestHTTPHandlerRejectsCrossOriginAndOversizedRequests(t *testing.T) {
 	cfg := testServerConfig()
-	server := NewServer(cfg, discardLogger())
+	server := New(cfg, discardLogger())
 	handler, err := NewHTTPHandler(cfg, server, auth.NewMockProvider(), discardLogger())
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)
@@ -97,7 +99,7 @@ func TestHTTPHandlerRejectsCrossOriginAndOversizedRequests(t *testing.T) {
 	oversized := httptest.NewRequest(
 		http.MethodPost,
 		EndpointPath,
-		strings.NewReader(`{"padding":"`+strings.Repeat("x", mcpMaxRequestBodySize)+`"}`),
+		strings.NewReader(`{"padding":"`+strings.Repeat("x", maxRequestBodySize)+`"}`),
 	)
 	oversized.Header.Set("Authorization", "Bearer test-token-1")
 	oversized.Header.Set("Content-Type", "application/json")
@@ -146,7 +148,7 @@ func TestRunStandaloneHTTPReturnsListenError(t *testing.T) {
 	defer listener.Close()
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 
-	err = RunStandaloneHTTP(context.Background(), discardLogger(), "127.0.0.1", port, http.NewServeMux(), 0)
+	err = RunStandaloneHTTP(context.Background(), discardLogger(), "127.0.0.1", port, http.NewServeMux(), shutdown.New(time.Second))
 	if err == nil || !strings.Contains(err.Error(), "could not start MCP HTTP server") {
 		t.Fatalf("listen error = %v", err)
 	}

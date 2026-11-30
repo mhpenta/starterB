@@ -19,7 +19,7 @@ const (
 // It checks the Authorization header first, then falls back to the session cookie.
 func extractToken(r *http.Request) (token string, source TokenSource) {
 	// Check Authorization header first
-	authHeader := r.Header.Get(AuthHeader)
+	authHeader := r.Header.Get(Header)
 	if strings.HasPrefix(authHeader, BearerPrefix) {
 		return strings.TrimPrefix(authHeader, BearerPrefix), TokenSourceHeader
 	}
@@ -49,9 +49,9 @@ func verifyToken(ctx context.Context, provider Servicer, tokenStr string, source
 	}
 }
 
-// RequireAuth returns middleware that requires a valid auth token.
+// Require returns middleware that requires a valid auth token.
 // Requests without a valid token receive a 401 Unauthorized response.
-func RequireAuth(provider Servicer) func(http.Handler) http.Handler {
+func Require(provider Servicer) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tokenStr, source := extractToken(r)
@@ -74,11 +74,11 @@ func RequireAuth(provider Servicer) func(http.Handler) http.Handler {
 	}
 }
 
-// OptionalAuth returns middleware that validates a token if present,
+// Optional returns middleware that validates a token if present,
 // but allows the request to continue even without authentication.
 // If a token is present and valid, it's added to the context.
 // If no token or invalid token, the request continues without a token in context.
-func OptionalAuth(provider Servicer) func(http.Handler) http.Handler {
+func Optional(provider Servicer) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tokenStr, source := extractToken(r)
@@ -102,9 +102,9 @@ func OptionalAuth(provider Servicer) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireAuthWithRevocationCheck is like RequireAuth but also checks if the
+// RequireWithRevocationCheck is like Require but also checks if the
 // session has been revoked. Use this for sensitive operations.
-func RequireAuthWithRevocationCheck(provider Servicer) func(http.Handler) http.Handler {
+func RequireWithRevocationCheck(provider Servicer) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tokenStr, source := extractToken(r)

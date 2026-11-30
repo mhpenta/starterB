@@ -14,7 +14,7 @@ import (
 func TestServerStartsWithoutApplicationTools(t *testing.T) {
 	ctx := context.Background()
 	cfg := testServerConfig()
-	server := NewServer(cfg, nil)
+	server := New(cfg, nil)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, st, nil)
 	if err != nil {

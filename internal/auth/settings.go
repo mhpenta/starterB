@@ -4,8 +4,8 @@ const (
 	// SessionCookieName is the default name for the session cookie.
 	SessionCookieName = "session"
 
-	// AuthHeader is the header used for bearer token authentication.
-	AuthHeader = "Authorization"
+	// Header is the header used for bearer token authentication.
+	Header = "Authorization"
 
 	// BearerPrefix is the prefix for bearer tokens in the Authorization header.
 	BearerPrefix = "Bearer "

@@ -1,4 +1,4 @@
-package httphandlers
+package web
 
 import (
 	"net"

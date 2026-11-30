@@ -6,20 +6,36 @@ import (
 	"database/sql/driver"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/mhpenta/starterB/internal/config"
 )
 
 func openLocalTestDB(t *testing.T, dsn string) *sql.DB {
 	t.Helper()
-	db, err := GetConnection(config.Database{TursoConnectionString: dsn})
+	db, err := Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+func TestOpenKeepsCredentialsOutOfErrors(t *testing.T) {
+	const token = "placeholder-private-token"
+	for _, dsn := range []string{
+		"libsql://db.example:invalid?authToken=" + token,
+		"file://invalid-host/db?authToken=" + token,
+	} {
+		db, err := Open(t.Context(), dsn)
+		if err == nil {
+			_ = db.Close()
+			t.Fatal("expected an invalid database URL to fail")
+		}
+		if strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "Database.TursoConnectionString") {
+			t.Fatal("diagnostic must name the database setting and omit the token")
+		}
+	}
 }
 
 func TestLocalConnectionOptionsSurviveReplacement(t *testing.T) {
@@ -130,5 +146,22 @@ func TestLocalQueuedOperationHonorsCancellation(t *testing.T) {
 	defer cancel()
 	if _, err := db.ExecContext(ctx, "SELECT 1"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("queued operation error=%v, want deadline exceeded", err)
+	}
+}
+
+func TestOpenHonorsCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	db, err := Open(ctx, "file:"+filepath.Join(t.TempDir(), "canceled.db"))
+	if !errors.Is(err, context.Canceled) {
+		if db != nil {
+			_ = db.Close()
+		}
+		t.Fatalf("Open error = %v, want %v", err, context.Canceled)
+	}
+	if db != nil {
+		_ = db.Close()
+		t.Fatal("database handle must be nil after canceled open")
 	}
 }

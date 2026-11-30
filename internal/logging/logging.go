@@ -46,21 +46,12 @@ type Options struct {
 	Verbose bool
 	// Writer receives log output. Nil means os.Stderr.
 	Writer io.Writer
-	// ColoredLogging uses tint's colored console format for text output.
-	ColoredLogging bool
-	// LogToFile appends JSON records to LogFileName in addition to the console.
-	LogToFile bool
-	// LogFileName defaults to app.log when file logging is enabled.
-	LogFileName string
+	// Color uses tint's colored console format for text output.
+	Color bool
+	// File, when non-empty, appends JSON records to that file in addition to the console.
+	File string
 	// AddSource records the file and line of each log call.
 	AddSource bool
-}
-
-// NewGlobalLogger creates the application's logger and installs it as slog's default.
-func NewGlobalLogger(opts Options) *slog.Logger {
-	logger := New(opts)
-	slog.SetDefault(logger)
-	return logger
 }
 
 // New returns a logger built from opts. Log files are unbuffered and kept open
@@ -87,7 +78,7 @@ func New(opts Options) *slog.Logger {
 		handlerOptions.ReplaceAttr = replaceCloudLoggingAttrs
 		consoleHandler = slog.NewJSONHandler(writer, handlerOptions)
 	default:
-		if opts.ColoredLogging {
+		if opts.Color {
 			consoleHandler = tint.NewHandler(writer, &tint.Options{
 				Level:      level,
 				AddSource:  opts.AddSource,
@@ -97,13 +88,10 @@ func New(opts Options) *slog.Logger {
 			consoleHandler = slog.NewTextHandler(writer, handlerOptions)
 		}
 	}
-	if !opts.LogToFile {
+	if opts.File == "" {
 		return slog.New(consoleHandler)
 	}
-	if opts.LogFileName == "" {
-		opts.LogFileName = "app.log"
-	}
-	file, err := os.OpenFile(opts.LogFileName, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := os.OpenFile(opts.File, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		logger := slog.New(consoleHandler)
 		logger.Error("Error opening log file", "error", err)

@@ -1,4 +1,4 @@
-package httphandlers
+package web
 
 import (
 	"net/http"
@@ -7,8 +7,8 @@ import (
 	"github.com/mhpenta/starterB/internal/ui"
 )
 
-// HomeHandler returns an HTTP handler for the home page
-func (h *HTTPHandlers) HomeHandler() http.HandlerFunc {
+// Home returns an HTTP handler for the home page.
+func (h *Handler) Home() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		homeData := ui.HomeData{
 			Title:                 h.App.Title,

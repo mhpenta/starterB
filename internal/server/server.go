@@ -10,14 +10,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/mhpenta/starterB/internal/config"
-	httphandlers "github.com/mhpenta/starterB/internal/handlers/http"
 	"github.com/mhpenta/starterB/internal/observability"
 	"github.com/mhpenta/starterB/internal/routes"
+	"github.com/mhpenta/starterB/internal/shutdown"
+	"github.com/mhpenta/starterB/internal/web"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -30,18 +33,13 @@ const (
 	readHeaderTimeout  = 10 * time.Second
 	maxRequestBodySize = 1 << 20 // 1 MiB
 
-	// DefaultShutdownTimeout bounds graceful shutdown when
-	// Server.ShutdownTimeoutInSeconds is unset. It sits below the 10 second
-	// grace period Docker and Cloud Run allow between SIGTERM and SIGKILL, so
-	// the process still closes its database and flushes traces.
-	DefaultShutdownTimeout = 8 * time.Second
 )
 
 // Dependencies are the collaborators the HTTP server needs. Handlers are required;
 // Logger defaults to slog.Default().
 type Dependencies struct {
 	Logger   *slog.Logger
-	Handlers *httphandlers.HTTPHandlers
+	Handlers *web.Handler
 	// TraceProjectID is the Google Cloud project used to link request logs
 	// to Cloud Trace. Leave it empty outside Google Cloud.
 	TraceProjectID string
@@ -68,7 +66,7 @@ func NewHandler(cfg config.Server, deps Dependencies) (http.Handler, error) {
 	}
 
 	httpMetrics, metricsHandler := observability.NewHTTPMetrics()
-	rateLimiter := httphandlers.NewClientRateLimiter(
+	rateLimiter := web.NewClientRateLimiter(
 		cfg.RateLimitRequestsPerSecond,
 		cfg.RateLimitBurst,
 	)
@@ -83,12 +81,12 @@ func NewHandler(cfg config.Server, deps Dependencies) (http.Handler, error) {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(time.Duration(cfg.TaskTimeOutInSeconds) * time.Second)) // Use the longest timeout for all routes by default
 
-	r.Get("/healthz", deps.Handlers.HealthHandler())
-	r.Get("/readyz", deps.Handlers.ReadinessHandler())
+	r.Get("/healthz", deps.Handlers.Health())
+	r.Get("/readyz", deps.Handlers.Readiness())
 	r.Handle("/metrics", metricsHandler)
 	r.Group(func(r chi.Router) {
 		r.Use(rateLimiter.Middleware)
-		routes.RegisterRoutes(r, deps.Handlers)
+		routes.Register(r, deps.Handlers)
 	})
 
 	// rs/cors treats an empty origin list as "allow every origin", so CORS is
@@ -126,9 +124,6 @@ func configuredOrigins(origins []string) []string {
 type Server struct {
 	logger  *slog.Logger
 	servers []managedServer
-
-	// ShutdownTimeout bounds graceful shutdown. Zero means DefaultShutdownTimeout.
-	ShutdownTimeout time.Duration
 }
 
 // New builds the handler chain and the listening servers described by cfg.
@@ -155,13 +150,10 @@ func New(cfg config.Server, deps Dependencies) (*Server, error) {
 		}
 	}
 
-	shutdownTimeout := time.Duration(cfg.ShutdownTimeoutInSeconds) * time.Second
-
 	if !cfg.EnableHTTPS {
 		return &Server{
-			logger:          logger,
-			servers:         []managedServer{{name: "HTTP server", server: newHTTPServer(":"+cfg.Port, handler)}},
-			ShutdownTimeout: shutdownTimeout,
+			logger:  logger,
+			servers: []managedServer{{name: "HTTP server", server: newHTTPServer(":"+cfg.Port, handler)}},
 		}, nil
 	}
 
@@ -175,7 +167,7 @@ func New(cfg config.Server, deps Dependencies) (*Server, error) {
 	httpsServer.TLSConfig = certManager.TLSConfig()
 	httpsServer.TLSConfig.MinVersion = tls.VersionTLS12
 
-	redirectServer := newHTTPServer(":"+cfg.Port, certManager.HTTPHandler(nil))
+	redirectServer := newHTTPServer(":"+cfg.Port, certManager.HTTPHandler(httpsRedirect(cfg.ServerDomain, cfg.HTTPSPort)))
 
 	return &Server{
 		logger: logger,
@@ -183,21 +175,34 @@ func New(cfg config.Server, deps Dependencies) (*Server, error) {
 			{name: "HTTPS server", server: httpsServer, useTLS: true},
 			{name: "HTTP redirect server", server: redirectServer},
 		},
-		ShutdownTimeout: shutdownTimeout,
 	}, nil
+}
+
+func httpsRedirect(domain, port string) http.Handler {
+	host := strings.TrimSuffix(net.JoinHostPort(domain, port), ":443")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "Use HTTPS", http.StatusBadRequest)
+			return
+		}
+		target := url.URL{
+			Scheme:     "https",
+			Host:       host,
+			Path:       r.URL.Path,
+			RawPath:    r.URL.RawPath,
+			RawQuery:   r.URL.RawQuery,
+			ForceQuery: r.URL.ForceQuery,
+		}
+		http.Redirect(w, r, target.String(), http.StatusFound)
+	})
 }
 
 // Run starts every server and blocks until ctx is cancelled or a server
 // fails to listen. It then shuts all servers down gracefully and returns any
 // errors that occurred.
-func (s *Server) Run(ctx context.Context) error {
+func (s *Server) Run(ctx context.Context, budget *shutdown.Budget) error {
 	if s == nil || len(s.servers) == 0 {
 		return errors.New("no servers configured")
-	}
-
-	shutdownTimeout := s.ShutdownTimeout
-	if shutdownTimeout <= 0 {
-		shutdownTimeout = DefaultShutdownTimeout
 	}
 
 	errChan := make(chan error, len(s.servers))
@@ -219,7 +224,7 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := budget.DrainContext()
 	defer cancel()
 	for _, current := range s.servers {
 		if err := current.server.Shutdown(shutdownCtx); err != nil {

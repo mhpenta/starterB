@@ -7,17 +7,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/mhpenta/starterB/internal/config"
 )
 
 func TestApplyMigrationsCreatesLocalSchemaAndIsIdempotent(t *testing.T) {
 	databasePath := filepath.Join(t.TempDir(), "starter-b.db")
-	db, err := GetConnection(config.Database{
-		TursoConnectionString: "file:" + databasePath,
-	})
+	db, err := Open(t.Context(), "file:"+databasePath)
 	if err != nil {
-		t.Fatalf("get local connection: %v", err)
+		t.Fatalf("open local database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
@@ -49,10 +45,8 @@ func TestApplyMigrationsCreatesLocalSchemaAndIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestGetConnectionReturnsPingError(t *testing.T) {
-	db, err := GetConnection(config.Database{
-		TursoConnectionString: "unsupported://database",
-	})
+func TestOpenReturnsPingError(t *testing.T) {
+	db, err := Open(t.Context(), "unsupported://database")
 	if err == nil {
 		t.Fatal("expected ping error, got nil")
 	}
@@ -68,9 +62,9 @@ func TestGetConnectionReturnsPingError(t *testing.T) {
 // application instance would, and ensures the bookkeeping table exists.
 func openMigrationTestDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := GetConnection(config.Database{TursoConnectionString: "file:" + path})
+	db, err := Open(t.Context(), "file:"+path)
 	if err != nil {
-		t.Fatalf("get local connection: %v", err)
+		t.Fatalf("open local database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := ApplyMigrations(context.Background(), db); err != nil {
